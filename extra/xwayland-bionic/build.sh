@@ -52,7 +52,7 @@ ac() { # dir [configure args]
 }
 ms() { # dir [meson args]
   local d=$1; shift
-  env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
+  env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --default-library static --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
 }
 
 # --- dependensi ---
@@ -77,7 +77,7 @@ get https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz libfontenc
 get https://www.x.org/releases/individual/lib/libXfont2-2.0.7.tar.xz libXfont2;                 ac libXfont2 --disable-freetype --disable-fc --disable-devel-docs
 get https://www.x.org/releases/individual/lib/libxcvt-0.1.2.tar.xz libxcvt;                     ms libxcvt
 get https://www.openssl.org/source/openssl-3.0.15.tar.gz openssl
-(cd openssl && ANDROID_NDK_HOME=$ANDROID_NDK_ROOT ./Configure android-arm64 -D__ANDROID_API__=$API no-shared no-tests no-apps no-docs --prefix="$PFX" --libdir=lib && make -j"$(nproc)" build_libs && make install_dev)
+(cd openssl && ANDROID_NDK_HOME=$ANDROID_NDK_ROOT ./Configure android-arm64 -D__ANDROID_API__=$API no-shared no-tests --prefix="$PFX" --libdir=lib && make -j"$(nproc)" build_libs && make install_dev)
 
 # --- xkbcomp ---
 get https://www.x.org/releases/individual/app/xkbcomp-1.4.7.tar.xz xkbcomp

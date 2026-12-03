@@ -1,0 +1,111 @@
+#!/usr/bin/env bash
+# Cross-compile Xwayland + xkbcomp untuk Android bionic (aarch64), link statis, untuk Display Server "Wayland" Ludashi.
+# Resep mengikuti termux-packages (x11-packages/xwayland). Dijalankan di Ubuntu CI dengan Android NDK.
+#   ANDROID_NDK_ROOT=/path/ndk extra/xwayland-bionic/build.sh <folder-keluaran>
+# Hasil: <out>/xwayland-bionic.tzst (isi: bin/Xwayland, bin/xkbcomp). BELUM DIUJI di perangkat/CI: perbaiki sesuai log.
+set -euo pipefail
+OUT=$(mkdir -p "${1:?usage: build.sh <out dir>}" && cd "$1" && pwd)
+: "${ANDROID_NDK_ROOT:?set ANDROID_NDK_ROOT}"
+API=${ANDROID_API:-30}
+TC=$ANDROID_NDK_ROOT/toolchains/llvm/prebuilt/linux-x86_64
+HOST=aarch64-linux-android
+W=${WORK:-$PWD/xwl-work}; PFX=$W/prefix; SRC=$W/src
+mkdir -p "$PFX" "$SRC"; cd "$SRC"
+export PATH=$TC/bin:$PATH
+export CC=$HOST$API-clang CXX=$HOST$API-clang++ AR=llvm-ar RANLIB=llvm-ranlib STRIP=llvm-strip
+export CFLAGS="-O2 -fPIC -fcommon -I$PFX/include" LDFLAGS="-L$PFX/lib"
+export PKG_CONFIG_LIBDIR=$PFX/lib/pkgconfig:$PFX/share/pkgconfig PKG_CONFIG_PATH=
+export ACLOCAL_PATH=$PFX/share/aclocal
+
+sudo apt-get update -qq && sudo apt-get install -y -qq meson ninja-build pkg-config autoconf automake libtool xutils-dev \
+  wayland-protocols libwayland-bin libexpat1-dev libxml2-dev xz-utils zstd python3-mako python3-pip >/dev/null
+
+cat > "$W/cross.txt" <<X
+[binaries]
+c='$CC'
+cpp='$CXX'
+ar='$TC/bin/llvm-ar'
+strip='$TC/bin/llvm-strip'
+pkg-config='pkg-config'
+[built-in options]
+c_args=['-fPIC','-fcommon','-I$PFX/include']
+c_link_args=['-L$PFX/lib']
+default_library='static'
+[host_machine]
+system='android'
+cpu_family='aarch64'
+cpu='armv8'
+endian='little'
+X
+get() { # url dir
+  local f=${1##*/}; [ -f "$f" ] || curl -fsSL -O "$1"; rm -rf "$2"; mkdir "$2"; tar xf "$f" -C "$2" --strip-components=1; }
+ac() { # dir [configure args]
+  local d=$1; shift
+  (cd "$d" && ./configure --host=$HOST --prefix="$PFX" --enable-static --disable-shared "$@" && make -j"$(nproc)" install)
+}
+ms() { # dir [meson args]
+  local d=$1; shift
+  meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
+}
+
+# --- dependensi ---
+get https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz libffi;      ac libffi
+get https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz wayland
+ms wayland -Dlibraries=true -Ddocumentation=false -Dtests=false -Ddtd_validation=false -Dscanner=false
+get https://cairographics.org/releases/pixman-0.43.4.tar.gz pixman;                              ms pixman -Dtests=disabled -Ddemos=disabled -Dlibpng=disabled -Dgtk=disabled
+get https://www.x.org/releases/individual/proto/xorgproto-2024.1.tar.xz xorgproto;             ms xorgproto
+get https://www.x.org/releases/individual/lib/xtrans-1.5.2.tar.xz xtrans;                       ac xtrans
+# soket X di path RELATIF ".X11-unix/X0" (Xwayland dijalankan dengan cwd = imagefs/usr/tmp; cocok dengan libxcb imagefs yang memakai $TMPDIR)
+sed -i 's#"/tmp/\.X11-unix#".X11-unix#g' "$PFX/include/X11/Xtrans/Xtranssock.c" || true
+get https://www.x.org/releases/individual/lib/libXau-1.0.11.tar.xz libXau;                      ac libXau
+get https://www.x.org/releases/individual/lib/libxkbfile-1.1.3.tar.xz libxkbfile;               ac libxkbfile
+get https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz libfontenc;               ac libfontenc --with-zlib
+get https://www.x.org/releases/individual/lib/libXfont2-2.0.7.tar.xz libXfont2;                 ac libXfont2 --disable-freetype --disable-fc --disable-devel-docs
+get https://www.x.org/releases/individual/lib/libxcvt-0.1.2.tar.xz libxcvt;                     ms libxcvt
+get https://www.openssl.org/source/openssl-3.0.15.tar.gz openssl
+(cd openssl && ANDROID_NDK_HOME=$ANDROID_NDK_ROOT ./Configure android-arm64 -D__ANDROID_API__=$API no-shared no-tests no-apps no-docs --prefix="$PFX" --libdir=lib && make -j"$(nproc)" build_libs && make install_dev)
+
+# --- xkbcomp ---
+get https://www.x.org/releases/individual/app/xkbcomp-1.4.7.tar.xz xkbcomp
+(cd xkbcomp && ./configure --host=$HOST --prefix="$PFX" LDFLAGS="$LDFLAGS -static-libstdc++" && make -j"$(nproc)" install)
+
+# --- Xwayland ---
+XV=24.1.15
+get https://xorg.freedesktop.org/releases/individual/xserver/xwayland-$XV.tar.xz xwayland
+cd xwayland
+# patch bionic (dari termux-packages; Android tidak punya /bin/sh, /tmp, setuid)
+sed -i 's#execl("/bin/sh", "sh", "-c", command, (char \*) NULL);#execl("/system/bin/sh", "sh", "-c", command, (char *) NULL);#' os/utils.c
+sed -i 's#haslock = (link(tmp, LockFile) == 0);#haslock = (rename(tmp, LockFile) == 0);#' os/utils.c
+python3 - <<'PY'
+import re
+p='os/utils.c'; s=open(p).read()
+s=re.sub(r'Bool\s+PrivsElevated\(void\)\s*\{.*?\n\}\n','Bool\nPrivsElevated(void)\n{\n    return FALSE;\n}\n',s,count=1,flags=re.S)
+s+='''
+/* Ludashi: lokasi xkbcomp dari env (path app tidak tetap) */
+extern const char *XkbBinDirectory;
+static void __attribute__((constructor)) ludashi_xkb_bin_env(void) {
+    const char *e = getenv("XKB_BIN_DIR");
+    if (e && *e) XkbBinDirectory = e;
+}
+'''
+open(p,'w').write(s)
+p='os/osinit.c'; s=open(p).read()
+s=s.replace('if (getpgrp() == 0)\n            setpgid(0, 0);','')
+open(p,'w').write(s)
+PY
+sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
+export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
+export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
+meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
+  -Dmitshm=false -Dxres=false -Dxv=false -Dsecure-rpc=false -Dscreensaver=false -Dxdmcp=false -Dglx=false \
+  -Ddri3=false -Dxinerama=false -Dxace=false -Dxcsecurity=false -Dxf86bigfont=false -Ddrm=false -Dglamor=false \
+  -Dxvfb=false -Dlibunwind=false -Dipv6=false -Dsha1=libcrypto -Ddefault_font_path="$PFX/share/fonts" \
+  -Dc_link_args="-L$PFX/lib -static-libstdc++"
+ninja -C b
+cd "$W"
+mkdir -p pkg/bin
+cp src/xwayland/b/hw/xwayland/Xwayland pkg/bin/Xwayland
+cp "$PFX/bin/xkbcomp" pkg/bin/xkbcomp
+llvm-strip pkg/bin/*
+tar -C pkg -cf - . | zstd -19 -o "$OUT/xwayland-bionic.tzst"
+echo "OK: $OUT/xwayland-bionic.tzst"

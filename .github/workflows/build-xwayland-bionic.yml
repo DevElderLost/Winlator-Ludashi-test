@@ -1,0 +1,22 @@
+name: Build Xwayland bionic (Display Server Wayland)
+on:
+  workflow_dispatch:
+jobs:
+  xwayland:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: nttld/setup-ndk@v1
+        id: ndk
+        with:
+          ndk-version: r27c
+      - name: Build Xwayland
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.ndk.outputs.ndk-path }}
+        run: extra/xwayland-bionic/build.sh "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: xwayland-bionic
+          path: out/xwayland-bionic.tzst
+# Taruh xwayland-bionic.tzst di app/src/main/assets/ lalu build APK (diekstrak otomatis ke filesDir/xwayland).

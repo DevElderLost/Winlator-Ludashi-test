@@ -7,6 +7,8 @@ set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -O2 -Wno-unused-function -Wimplicit-function
 add_subdirectory(OpenXR-SDK)
 add_subdirectory(patchelf)
 add_subdirectory(adrenotools)
+# Kompositor Wayland tertanam (Display Server "Wayland"), diport dari tiny_computer.
+add_subdirectory(waylandcomp)
 
 # Add Winlator shared library
 add_library(winlator SHARED

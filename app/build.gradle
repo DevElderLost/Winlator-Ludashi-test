@@ -89,6 +89,8 @@ downloadProton.dependsOn(downloadImageFS)
 preBuild.dependsOn(downloadProton)
 
 android {
+    // libwayland-server.so + libffi.so prebuilt untuk kompositor Wayland
+    sourceSets.main.jniLibs.srcDir('src/main/wayland-jniLibs')
     namespace 'com.winlator.cmod'
     // Keep compileSdk from your current config. If you want to match Termux-X11, you could set to 34.
     compileSdk 35
@@ -156,6 +158,7 @@ android {
     packagingOptions {
         jniLibs {
             useLegacyPackaging = true
+            pickFirsts += ['**/libc++_shared.so', '**/libwayland-server.so', '**/libffi.so']
         }
         resources {
             pickFirsts += ["assets/dexopt/baseline.prof", "assets/dexopt/baseline.profm"]

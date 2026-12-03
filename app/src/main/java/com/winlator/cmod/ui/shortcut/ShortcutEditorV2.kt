@@ -174,6 +174,9 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
 
     var name by mutableStateOf(shortcut.name)
     var screen by mutableStateOf(normalizeResolution(shortcut.getExtra("screenSize", container.getScreenSize())))
+    var displayServer by mutableStateOf(
+        com.winlator.cmod.ui.DisplayServerMode.label(shortcut.getExtra("displayServer", container.getExtra("displayServer", "java")))
+    )
     var renderer by mutableStateOf(if (shortcut.getUseOldDisplay()) "Old Display" else if (shortcut.getUseDisplayX()) "DisplayX" else if (shortcut.getRendererNative()) "EGL" else "Vulkan")
     var oldDisplayDirectRendering by mutableStateOf(shortcut.getOldDisplayDirectRendering())
     var oldDisplayForceFullscreen by mutableStateOf(shortcut.getOldDisplayForceFullscreen())
@@ -977,6 +980,12 @@ private fun ShortcutCategoryV2(
                         s.screen = value
                         if (Regex("\\d{2,5}x\\d{2,5}").matches(value.trim())) s.extra("screenSize", normalizeResolution(value))
                     }
+                }
+                SettingsDivider()
+                SettingChoice("Display Server", s.displayServer,
+                    listOf("X11", "Wayland")) {
+                    s.displayServer = it
+                    s.extra("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(it))
                 }
                 SettingsDivider()
                 SettingChoice("Renderer", s.renderer, listOf("Vulkan", "EGL", "DisplayX", "Old Display")) {

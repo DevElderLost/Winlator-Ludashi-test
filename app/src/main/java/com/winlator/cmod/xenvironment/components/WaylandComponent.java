@@ -1,0 +1,92 @@
+package com.winlator.cmod.xenvironment.components;
+
+import android.util.Log;
+
+import com.winlator.cmod.core.EnvVars;
+import com.winlator.cmod.core.XwaylandInstaller;
+import com.winlator.cmod.widget.WaylandView;
+import com.winlator.cmod.xenvironment.EnvironmentComponent;
+
+import java.io.File;
+
+/**
+ * Menjalankan Xwayland (bionic) yang terhubung ke kompositor Wayland tertanam, sehingga Wine (winex11) memakai DISPLAY=:0.
+ * Harus ditambahkan sebelum GuestProgramLauncherComponent; start() menunggu soket X0 siap.
+ */
+public final class WaylandComponent extends EnvironmentComponent {
+    private static final String TAG = "WaylandComponent";
+    private final WaylandView view;
+    private final String geometry;
+    private volatile Process process;
+
+    public WaylandComponent(WaylandView view, String geometry) {
+        this.view = view;
+        this.geometry = geometry;
+    }
+
+    @Override public void start() {
+        File root = environment.getImageFs().getRootDir();
+        File tmp = new File(root, "usr/tmp");
+        File x11 = new File(tmp, ".X11-unix");
+        x11.mkdirs();
+        if (!view.awaitCompositor(20000)) throw new IllegalStateException("Kompositor Wayland tidak menyala (Surface tidak valid)");
+
+        File xwayland = XwaylandInstaller.ensure(environment.getContext(), root);
+        if (xwayland == null)
+            throw new IllegalStateException("Xwayland bionic tidak ditemukan. Pasang asset xwayland-bionic.tzst (lihat extra/xwayland-bionic)");
+        File binDir = xwayland.getParentFile();
+        File xkbDir = new File(root, "usr/share/X11/xkb");
+        new File(x11, "X0").delete();
+        new File(tmp, ".X0-lock").delete();
+
+        EnvVars env = new EnvVars();
+        env.put("XDG_RUNTIME_DIR", tmp.getPath());
+        env.put("WAYLAND_DISPLAY", "wayland-0");
+        env.put("TMPDIR", tmp.getPath());
+        env.put("HOME", environment.getImageFs().home_path);
+        env.put("XKB_BIN_DIR", binDir.getPath());
+        env.put("PATH", binDir.getPath() + ":" + root.getPath() + "/usr/bin:/system/bin");
+        env.put("LD_LIBRARY_PATH", new File(binDir.getParentFile(), "lib").getPath() + ":" + root.getPath() + "/usr/lib:/system/lib64");
+        env.put("FONTCONFIG_PATH", root.getPath() + "/usr/etc/fonts");
+
+        java.util.List<String> cmd = new java.util.ArrayList<>();
+        cmd.add(xwayland.getPath());
+        cmd.add(":0");
+        cmd.add("-fullscreen");
+        cmd.add("-geometry"); cmd.add(geometry);
+        cmd.add("-noreset");
+        cmd.add("-ac");
+        cmd.add("-nolock");
+        cmd.add("-nolisten"); cmd.add("tcp");
+        cmd.add("-xkbdir"); cmd.add(xkbDir.getPath());
+        cmd.add("-extension"); cmd.add("MIT-SHM");
+        try {
+            ProcessBuilder pb = new ProcessBuilder(cmd);
+            pb.directory(tmp);  // xtrans memakai path relatif ".X11-unix/X0" (lihat build.sh)
+            for (String kv : env.toStringArray()) {
+                int i = kv.indexOf('=');
+                if (i > 0) pb.environment().put(kv.substring(0, i), kv.substring(i + 1));
+            }
+            pb.redirectErrorStream(true);
+            pb.redirectOutput(new File(tmp, "xwayland.log"));
+            process = pb.start();
+        } catch (Exception e) {
+            throw new IllegalStateException("Gagal menjalankan Xwayland: " + e.getMessage(), e);
+        }
+        File sock = new File(x11, "X0");
+        long deadline = System.currentTimeMillis() + 15000;
+        while (!sock.exists() && System.currentTimeMillis() < deadline) {
+            try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
+            try { process.exitValue(); throw new IllegalStateException("Xwayland berhenti; lihat usr/tmp/xwayland.log"); }
+            catch (IllegalThreadStateException running) { /* masih jalan */ }
+        }
+        if (!sock.exists()) throw new IllegalStateException("Soket X0 Xwayland tidak muncul (usr/tmp/xwayland.log)");
+        Log.i(TAG, "Xwayland siap: " + sock);
+    }
+
+    @Override public void stop() {
+        Process p = process;
+        process = null;
+        if (p != null) p.destroy();
+    }
+}

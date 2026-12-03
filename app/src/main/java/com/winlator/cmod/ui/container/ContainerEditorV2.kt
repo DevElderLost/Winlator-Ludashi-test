@@ -165,6 +165,9 @@ private class ContainerEditorStateV2(
     var mouseWarp by mutableStateOf(editing?.getExtra("mouseWarpOverride", "disable") ?: "disable")
     var drives by mutableStateOf(editing?.drives ?: Container.DEFAULT_DRIVES)
 
+    var displayServer by mutableStateOf(
+        com.winlator.cmod.ui.DisplayServerMode.label(editing?.getExtra("displayServer", "java") ?: "java")
+    )
     var renderer by mutableStateOf(
         when {
             editing?.getUseOldDisplay() == true -> "Old Display"
@@ -318,7 +321,7 @@ private class ContainerEditorStateV2(
     fun fingerprint(): String = listOf(
         name, screen, audio, oboeProfile, oboeApi, oboeAdaptive, oboeExclusive, hudMode, locale, soundFont,
         fullscreen, desktopTheme, desktopBackground, wallpaperStamp, mouseWarp, drives,
-        renderer, rendererPresentMode, rendererDriver, filterMode, surfaceFormat, trueDisplayX,
+        displayServer, renderer, rendererPresentMode, rendererDriver, filterMode, surfaceFormat, trueDisplayX,
         displayXPerformanceMode, displayXPresentAtRefreshRate, displayXBackPressure,
         displayXPrecisePresentation, graphicsDriver, graphicsConfig,
         wrapper, wrapperConfig, emulator, fexVersion, boxVersion, fexPreset, boxPreset, exclusive, xinput, dinput, ddUi, ddDeck, ddDeckEvdev,
@@ -455,6 +458,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.setSyncCpuTopology(state.syncCpu)
         container.setGraphicsDriver(state.graphicsDriver)
         container.setGraphicsDriverConfig(state.graphicsConfig)
+        container.putExtra("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(state.displayServer))
         container.setRendererNative(state.renderer == "EGL")
         container.setRendererPresentMode(state.rendererPresentMode)
         container.setRendererDriverId(state.rendererDriver)
@@ -556,6 +560,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
                 put("extraData", JSONObject()
                     .put("hudMode", state.hudMode.toString())
                     .put("mouseWarpOverride", state.mouseWarp)
+                    .put("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(state.displayServer))
                     .put("useDisplayX", if (state.renderer == "DisplayX") "1" else "0")
                     .put("useOldDisplay", if (state.renderer == "Old Display") "1" else "0")
                     .put("oldDisplayDirectRendering", if (state.oldDisplayDirectRendering) "1" else "0")
@@ -851,6 +856,9 @@ private fun ContainerCategoryV2(
                     SettingsDivider()
                     SettingText("Custom resolution", s.screen) { s.screen = it }
                 }
+                SettingsDivider()
+                SettingChoice("Display Server", s.displayServer,
+                    listOf("X11", "Wayland")) { s.displayServer = it }
                 SettingsDivider()
                 SettingChoice("Renderer", s.renderer, listOf("Vulkan", "EGL", "DisplayX", "Old Display")) {
                     s.renderer = it

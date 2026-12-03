@@ -57,6 +57,9 @@ internal fun ContainerRuntimePane(
     val fexPresets = remember { FEXCorePresetManager.getPresets(context).associate { it.id to it.name } }
     val boxPresets = remember { Box64PresetManager.getPresets("box64", context).associate { it.id to it.name } }
 
+    var displayServer by remember(containerId) {
+        mutableStateOf(com.winlator.cmod.ui.DisplayServerMode.label(container.getExtra("displayServer", "java")))
+    }
     var renderer by remember { mutableStateOf(if (container.isRendererNative()) "EGL" else "Vulkan") }
     var screen by remember { mutableStateOf(normalizeResolution(container.getScreenSize())) }
     var screenChoice by remember {
@@ -160,6 +163,12 @@ internal fun ContainerRuntimePane(
 
         ContainerOverviewComposeHost.SECTION_VIDEO -> Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
             SettingsCard {
+                SettingChoice("Display Server", displayServer, listOf("X11", "Wayland")) {
+                    displayServer = it
+                    container.putExtra("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(it))
+                    container.saveData()
+                }
+                SettingsDivider()
                 SettingChoice("Renderer", renderer, listOf("Vulkan", "EGL")) {
                     renderer = it; container.setRendererNative(it == "EGL"); container.saveData()
                 }

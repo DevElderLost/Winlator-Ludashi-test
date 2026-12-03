@@ -640,7 +640,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
         displayxConfig.put("presentRR", presentRR ? "1" : "0");
         displayxConfig.put("backPressure", backPressure ? "1" : "0");
         displayxConfig.put("precisePresentation", precisePresentation ? "1" : "0");
-        xServer = new XServer(new ScreenInfo(screenSize), useDisplayX && !isOldDisplayEnabled() ? "displayx" : "egl", displayxConfig);
+        xServer = isWaylandEnabled()
+                ? new com.winlator.cmod.widget.WaylandInputProxy(new ScreenInfo(screenSize), displayxConfig)
+                : new XServer(new ScreenInfo(screenSize), useDisplayX && !isOldDisplayEnabled() ? "displayx" : "egl", displayxConfig);
         xServer.setWinHandler(winHandler);
         xServer.setRelativeMouseMovement(isRelativeMouseMovement);
         advertisePanelRefreshRates();
@@ -1254,10 +1256,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 new SysVSharedMemoryComponent(
                         xServer,
                         UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.SYSVSHM_SERVER_PATH)));
-        environment.addComponent(
-                new XServerComponent(
-                        xServer,
-                        UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.XSERVER_PATH)));
+        if (isWaylandEnabled()) {
+            // Display Server Wayland: Xwayland (bionic) melayani DISPLAY=:0, tanpa konektor X11 Java.
+            environment.addComponent(new com.winlator.cmod.xenvironment.components.WaylandComponent(
+                    (com.winlator.cmod.widget.WaylandView) xServerView, xServer.screenInfo.toString()));
+        } else {
+            environment.addComponent(
+                    new XServerComponent(
+                            xServer,
+                            UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.XSERVER_PATH)));
+        }
 
         if (audioDriver.equals("alsa")) {
             envVars.put("ANDROID_ALSA_SERVER", rootPath + UnixSocketConfig.ALSA_SERVER_PATH);
@@ -1305,6 +1313,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         return container != null && container.getUseOldDisplay();
     }
 
+    private boolean isWaylandEnabled() {
+        String base = container != null ? container.getExtra("displayServer", "java") : "java";
+        return "wayland".equals(shortcut != null ? shortcut.getExtra("displayServer", base) : base);
+    }
+
     private boolean isDisplayXEnabled() {
         if (shortcut != null) return shortcut.getUseDisplayX();
         return container != null && container.getUseDisplayX();
@@ -1323,7 +1336,33 @@ public class XServerDisplayActivity extends AppCompatActivity {
         boolean useEGL = !useDisplayX && (shortcut != null ? shortcut.getRendererNative()
                 : (container != null && container.getRendererNative()));
 
-        if (isOldDisplayEnabled()) {
+        if (isWaylandEnabled()) {
+            String wlDriverId = shortcut != null ? shortcut.getRendererDriverId()
+                    : (container != null ? container.getRendererDriverId() : "system");
+            String wlDriverPath = "", wlLibrary = "";
+            if (wlDriverId != null && !wlDriverId.isEmpty() && !wlDriverId.equalsIgnoreCase("system")) {
+                try {
+                    AdrenotoolsManager wlManager = new AdrenotoolsManager(this);
+                    wlDriverPath = getFilesDir().getAbsolutePath() + "/contents/adrenotools/" + wlDriverId + "/";
+                    if (wlManager.isFromResources(wlDriverId) && !new File(wlDriverPath).isDirectory())
+                        wlManager.extractDriverFromResources(wlDriverId);
+                    wlLibrary = wlManager.getLibraryName(wlDriverId);
+                    if (wlLibrary.isEmpty()) wlDriverPath = "";
+                } catch (Exception ignored) {
+                    wlDriverPath = "";
+                    wlLibrary = "";
+                }
+            }
+            com.winlator.cmod.widget.WaylandView waylandView = new com.winlator.cmod.widget.WaylandView(this, xServer,
+                    new File(imageFs.getRootDir(), "usr/tmp").getPath(), wlDriverPath, wlLibrary, AppUtils.getNativeLibDir(this));
+            final java.util.concurrent.atomic.AtomicBoolean wlLoadingClosed = new java.util.concurrent.atomic.AtomicBoolean(false);
+            waylandView.setReadyCallback(() -> {
+                if (!wlLoadingClosed.compareAndSet(false, true)) return;
+                preloaderDialog.closeOnUiThread();
+                if (!simulateTouchScreen && xServerView != null) xServerView.setCursorVisible(true);
+            });
+            xServerView = waylandView;
+        } else if (isOldDisplayEnabled()) {
             // Renderer "Old Display": logika render display experimental-v2.
             OldXServerView oldView = new OldXServerView(this, xServer);
             xServerView = oldView;

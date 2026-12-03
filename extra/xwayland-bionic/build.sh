@@ -16,6 +16,8 @@ export CC=$HOST$API-clang CXX=$HOST$API-clang++ AR=llvm-ar RANLIB=llvm-ranlib ST
 export CFLAGS="-O2 -fPIC -fcommon -I$PFX/include" LDFLAGS="-L$PFX/lib"
 export PKG_CONFIG_LIBDIR=$PFX/lib/pkgconfig:$PFX/share/pkgconfig PKG_CONFIG_PATH=
 export ACLOCAL_PATH=$PFX/share/aclocal
+# cross-compile: configure tidak bisa menjalankan tes malloc(0) (libX11, libXfont2, dll); bionic malloc(0) mengembalikan non-NULL
+export xorg_cv_malloc0_returns_null=no
 
 sudo apt-get update -qq && sudo apt-get install -y -qq meson ninja-build pkg-config autoconf automake libtool xutils-dev \
   wayland-protocols libwayland-bin libwayland-dev libexpat1-dev libxml2-dev xz-utils zstd python3-mako python3-pip >/dev/null

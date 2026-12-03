@@ -41,6 +41,7 @@ endian='little'
 X
 mkdir -p "$PFX/share/pkgconfig"
 cp /usr/share/pkgconfig/wayland-protocols.pc "$PFX/share/pkgconfig/"
+[ -f /usr/share/pkgconfig/xorg-macros.pc ] && cp /usr/share/pkgconfig/xorg-macros.pc "$PFX/share/pkgconfig/"
 get() { # url dir
   local f=${1##*/}; [ -f "$f" ] || curl -fsSL -O "$1"; rm -rf "$2"; mkdir "$2"; tar xf "$f" -C "$2" --strip-components=1; }
 ac() { # dir [configure args]
@@ -65,6 +66,10 @@ get https://www.x.org/releases/individual/lib/xtrans-1.5.2.tar.xz xtrans;       
 # soket X di path RELATIF ".X11-unix/X0" (Xwayland dijalankan dengan cwd = imagefs/usr/tmp; cocok dengan libxcb imagefs yang memakai $TMPDIR)
 sed -i 's#"/tmp/\.X11-unix#".X11-unix#g' "$PFX/include/X11/Xtrans/Xtranssock.c" || true
 get https://www.x.org/releases/individual/lib/libXau-1.0.11.tar.xz libXau;                      ac libXau
+# libX11 (+ libxcb, xcb-proto) dibutuhkan libxkbfile dan xkbcomp; makekeys dibuild untuk host lewat CC_FOR_BUILD
+get https://www.x.org/releases/individual/proto/xcb-proto-1.17.0.tar.xz xcb-proto;               ac xcb-proto
+get https://www.x.org/releases/individual/lib/libxcb-1.17.0.tar.xz libxcb;                      ac libxcb --without-doxygen --disable-devel-docs
+get https://www.x.org/releases/individual/lib/libX11-1.8.10.tar.xz libX11;                      CC_FOR_BUILD=gcc ac libX11 --disable-specs --without-xmlto --without-fop --without-xsltproc --without-doxygen --disable-xf86bigfont
 get https://www.x.org/releases/individual/lib/libxkbfile-1.1.3.tar.xz libxkbfile;               ac libxkbfile
 get https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz libfontenc;               ac libfontenc --with-zlib
 get https://www.x.org/releases/individual/lib/libXfont2-2.0.7.tar.xz libXfont2;                 ac libXfont2 --disable-freetype --disable-fc --disable-devel-docs

@@ -81,7 +81,8 @@ get https://www.openssl.org/source/openssl-3.0.15.tar.gz openssl
 
 # --- xkbcomp ---
 get https://www.x.org/releases/individual/app/xkbcomp-1.4.7.tar.xz xkbcomp
-(cd xkbcomp && ./configure --host=$HOST --prefix="$PFX" LDFLAGS="$LDFLAGS -static-libstdc++" && make -j"$(nproc)" install)
+# libX11.a statis butuh libxcb + libXau di akhir baris link (x11.pc tidak menambahkannya tanpa --static)
+(cd xkbcomp && ./configure --host=$HOST --prefix="$PFX" LDFLAGS="$LDFLAGS -static-libstdc++" LIBS="-lxcb -lXau" && make -j"$(nproc)" install)
 
 # --- Xwayland ---
 XV=24.1.15

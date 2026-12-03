@@ -66,6 +66,38 @@ jobs:
           cp "$LAYER" app/src/main/jniLibs/arm64-v8a/libVkLayer_khronos_validation.so
           test -s app/src/main/jniLibs/arm64-v8a/libVkLayer_khronos_validation.so
 
+      - name: Restore Xwayland bionic cache
+        id: xwl_cache
+        uses: actions/cache@v4
+        with:
+          path: xwayland-out/xwayland-bionic.tzst
+          key: xwayland-bionic-${{ hashFiles('extra/xwayland-bionic/build.sh') }}
+
+      - name: Set up Android NDK r27c (Xwayland)
+        if: steps.xwl_cache.outputs.cache-hit != 'true'
+        id: xwl_ndk
+        uses: nttld/setup-ndk@v1
+        with:
+          ndk-version: r27c
+
+      - name: Build Xwayland bionic (Display Server Wayland)
+        if: steps.xwl_cache.outputs.cache-hit != 'true'
+        continue-on-error: true
+        timeout-minutes: 90
+        env:
+          ANDROID_NDK_ROOT: ${{ steps.xwl_ndk.outputs.ndk-path }}
+        run: bash extra/xwayland-bionic/build.sh "$PWD/xwayland-out"
+
+      - name: Bundle Xwayland into APK assets
+        run: |
+          if [ -s xwayland-out/xwayland-bionic.tzst ]; then
+            mkdir -p app/src/main/assets
+            cp xwayland-out/xwayland-bionic.tzst app/src/main/assets/xwayland-bionic.tzst
+            echo "Xwayland dimasukkan ke APK: $(du -h app/src/main/assets/xwayland-bionic.tzst | cut -f1)"
+          else
+            echo "::warning::Xwayland gagal dibuild; APK tetap dibuat tanpa Xwayland (mode Wayland tidak berfungsi, X11 normal)."
+          fi
+
       - name: Build with Gradle
         run: ./gradlew assembleRelease
 

@@ -102,7 +102,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     // ── Surface ──
     @Override public void surfaceCreated(SurfaceHolder holder) {}
     @Override public synchronized void surfaceChanged(SurfaceHolder holder, int format, int w, int h) {
-        viewTransformation.update(w, h, xServer.screenInfo.width, xServer.screenInfo.height, false);
+        viewTransformation.update(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
         if (destroyed) return;
         Surface surface = holder.getSurface();
         if (!surface.isValid()) return;
@@ -176,7 +176,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     @Override public void requestRender() {}
     @Override public void queueEvent(Runnable action) { post(action); }
     @Override public void onSurfaceChanged(int w, int h) {
-        viewTransformation.update(w, h, xServer.screenInfo.width, xServer.screenInfo.height, false);
+        viewTransformation.update(w, h, xServer.screenInfo.width, xServer.screenInfo.height);
     }
     @Override public void setFpsWindowId(int id) {}
     @Override public void setPipMode(boolean pip) {}

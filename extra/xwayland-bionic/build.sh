@@ -54,7 +54,10 @@ ms() { # dir [meson args]
 
 # --- dependensi ---
 get https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz libffi;      ac libffi
-get https://gitlab.freedesktop.org/wayland/wayland/-/releases/1.26.0/downloads/wayland-1.26.0.tar.xz wayland
+# versi library wayland harus SAMA dengan wayland-scanner sistem (meson mewajibkan scanner native = versi project)
+WLV=$(env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH pkg-config --modversion wayland-scanner)
+echo "wayland-scanner sistem: $WLV"
+get https://gitlab.freedesktop.org/wayland/wayland/-/releases/$WLV/downloads/wayland-$WLV.tar.xz wayland
 ms wayland -Dlibraries=true -Ddocumentation=false -Dtests=false -Ddtd_validation=false -Dscanner=false
 get https://cairographics.org/releases/pixman-0.43.4.tar.gz pixman;                              ms pixman -Dtests=disabled -Ddemos=disabled -Dlibpng=disabled -Dgtk=disabled
 get https://www.x.org/releases/individual/proto/xorgproto-2024.1.tar.xz xorgproto;             ms xorgproto

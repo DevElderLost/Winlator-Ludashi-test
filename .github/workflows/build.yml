@@ -82,7 +82,6 @@ jobs:
 
       - name: Build Xwayland bionic (Display Server Wayland)
         if: steps.xwl_cache.outputs.cache-hit != 'true'
-        continue-on-error: true
         timeout-minutes: 90
         env:
           ANDROID_NDK_ROOT: ${{ steps.xwl_ndk.outputs.ndk-path }}
@@ -90,13 +89,15 @@ jobs:
 
       - name: Bundle Xwayland into APK assets
         run: |
-          if [ -s xwayland-out/xwayland-bionic.tzst ]; then
-            mkdir -p app/src/main/assets
-            cp xwayland-out/xwayland-bionic.tzst app/src/main/assets/xwayland-bionic.tzst
-            echo "Xwayland dimasukkan ke APK: $(du -h app/src/main/assets/xwayland-bionic.tzst | cut -f1)"
-          else
-            echo "::warning::Xwayland gagal dibuild; APK tetap dibuat tanpa Xwayland (mode Wayland tidak berfungsi, X11 normal)."
+          set -euo pipefail
+          if [ ! -s xwayland-out/xwayland-bionic.tzst ]; then
+            echo "::error::Xwayland gagal dibuild (xwayland-bionic.tzst tidak ada); build APK dibatalkan."
+            exit 1
           fi
+          mkdir -p app/src/main/assets
+          cp xwayland-out/xwayland-bionic.tzst app/src/main/assets/xwayland-bionic.tzst
+          test -s app/src/main/assets/xwayland-bionic.tzst
+          echo "Xwayland dimasukkan ke APK: $(du -h app/src/main/assets/xwayland-bionic.tzst | cut -f1)"
 
       - name: Build with Gradle
         run: ./gradlew assembleRelease

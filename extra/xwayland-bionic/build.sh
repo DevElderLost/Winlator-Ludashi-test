@@ -18,7 +18,7 @@ export PKG_CONFIG_LIBDIR=$PFX/lib/pkgconfig:$PFX/share/pkgconfig PKG_CONFIG_PATH
 export ACLOCAL_PATH=$PFX/share/aclocal
 
 sudo apt-get update -qq && sudo apt-get install -y -qq meson ninja-build pkg-config autoconf automake libtool xutils-dev \
-  wayland-protocols libwayland-bin libexpat1-dev libxml2-dev xz-utils zstd python3-mako python3-pip >/dev/null
+  wayland-protocols libwayland-bin libwayland-dev libexpat1-dev libxml2-dev xz-utils zstd python3-mako python3-pip >/dev/null
 
 cat > "$W/cross.txt" <<X
 [binaries]
@@ -31,12 +31,16 @@ pkg-config='pkg-config'
 c_args=['-fPIC','-fcommon','-I$PFX/include']
 c_link_args=['-L$PFX/lib']
 default_library='static'
+[properties]
+pkg_config_libdir=['$PFX/lib/pkgconfig','$PFX/share/pkgconfig']
 [host_machine]
 system='android'
 cpu_family='aarch64'
 cpu='armv8'
 endian='little'
 X
+mkdir -p "$PFX/share/pkgconfig"
+cp /usr/share/pkgconfig/wayland-protocols.pc "$PFX/share/pkgconfig/"
 get() { # url dir
   local f=${1##*/}; [ -f "$f" ] || curl -fsSL -O "$1"; rm -rf "$2"; mkdir "$2"; tar xf "$f" -C "$2" --strip-components=1; }
 ac() { # dir [configure args]
@@ -45,7 +49,7 @@ ac() { # dir [configure args]
 }
 ms() { # dir [meson args]
   local d=$1; shift
-  meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
+  env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
 }
 
 # --- dependensi ---
@@ -96,7 +100,7 @@ PY
 sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
-meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
+env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
   -Dmitshm=false -Dxres=false -Dxv=false -Dsecure-rpc=false -Dscreensaver=false -Dxdmcp=false -Dglx=false \
   -Ddri3=false -Dxinerama=false -Dxace=false -Dxcsecurity=false -Dxf86bigfont=false -Ddrm=false -Dglamor=false \
   -Dxvfb=false -Dlibunwind=false -Dipv6=false -Dsha1=libcrypto -Ddefault_font_path="$PFX/share/fonts" \

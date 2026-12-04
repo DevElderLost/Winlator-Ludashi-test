@@ -760,6 +760,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     setupXEnvironment();
                 } catch (PackageManager.NameNotFoundException e) {
                     throw new RuntimeException(e);
+                } catch (IllegalStateException e) {
+                    // mis. Xwayland (mode Wayland) gagal start: tampilkan pesan dan tutup sesi, jangan crash aplikasi
+                    Log.e("XServerDisplayActivity", "setupXEnvironment gagal", e);
+                    runOnUiThread(() -> {
+                        Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
+                        exit();
+                    });
                 }
             });
         };

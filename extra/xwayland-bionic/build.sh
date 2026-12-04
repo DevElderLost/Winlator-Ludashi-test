@@ -139,6 +139,14 @@ cd "$W"
 mkdir -p pkg/bin
 cp src/xwayland/b/hw/xwayland/Xwayland pkg/bin/Xwayland
 cp "$PFX/bin/xkbcomp" pkg/bin/xkbcomp
-llvm-strip pkg/bin/*
+# libxcvt (dan lib lain di $PFX/lib) bisa terbangun sebagai .so walau --default-library static -> di perangkat:
+# 'CANNOT LINK EXECUTABLE ... library "libxcvt.so" not found'. Bundel setiap NEEDED yang ada di $PFX/lib ke pkg/lib
+# (aplikasi sudah memasukkan <xwayland>/lib ke LD_LIBRARY_PATH).
+mkdir -p pkg/lib
+for n in $(llvm-readelf -d pkg/bin/Xwayland | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+  for f in "$PFX"/lib/"$n"*; do [ -e "$f" ] && cp -L "$f" pkg/lib/ && echo "bundled: $f"; done
+done
+llvm-readelf -d pkg/bin/Xwayland | grep NEEDED || true
+llvm-strip pkg/bin/* pkg/lib/* 2>/dev/null || true
 tar -C pkg -cf - . | zstd -19 -o "$OUT/xwayland-bionic.tzst"
 echo "OK: $OUT/xwayland-bionic.tzst"

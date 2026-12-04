@@ -77,11 +77,21 @@ public final class WaylandComponent extends EnvironmentComponent {
         long deadline = System.currentTimeMillis() + 15000;
         while (!sock.exists() && System.currentTimeMillis() < deadline) {
             try { Thread.sleep(50); } catch (InterruptedException e) { Thread.currentThread().interrupt(); break; }
-            try { process.exitValue(); throw new IllegalStateException("Xwayland berhenti; lihat usr/tmp/xwayland.log"); }
+            try { process.exitValue(); throw new IllegalStateException("Xwayland berhenti: " + tailLog(new File(tmp, "xwayland.log"))); }
             catch (IllegalThreadStateException running) { /* masih jalan */ }
         }
         if (!sock.exists()) throw new IllegalStateException("Soket X0 Xwayland tidak muncul (usr/tmp/xwayland.log)");
         Log.i(TAG, "Xwayland siap: " + sock);
+    }
+
+    private static String tailLog(File log) {
+        try {
+            String t = new String(java.nio.file.Files.readAllBytes(log.toPath()), java.nio.charset.StandardCharsets.UTF_8).trim();
+            if (t.isEmpty()) return "(xwayland.log kosong)";
+            return t.length() > 300 ? t.substring(t.length() - 300) : t;
+        } catch (Exception e) {
+            return "lihat usr/tmp/xwayland.log";
+        }
     }
 
     @Override public void stop() {

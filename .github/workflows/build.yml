@@ -99,6 +99,22 @@ jobs:
           test -s app/src/main/assets/xwayland-bionic.tzst
           echo "Xwayland dimasukkan ke APK: $(du -h app/src/main/assets/xwayland-bionic.tzst | cut -f1)"
 
+      - name: Bundle DMZ cursor theme (Wayland)
+        run: |
+          set -euo pipefail
+          D="$RUNNER_TEMP/dmz"
+          rm -rf "$D" && mkdir -p "$D"
+          sudo apt-get update -qq
+          (cd "$D" && apt-get download dmz-cursor-theme && dpkg-deb -x dmz-cursor-theme_*.deb x)
+          THEME="$D/x/usr/share/icons/DMZ-White"
+          test -f "$THEME/cursors/left_ptr"
+          # DMZ dilisensikan CC BY-SA 3.0: sertakan berkas hak cipta di dalam tema.
+          cp "$D/x/usr/share/doc/dmz-cursor-theme/copyright" "$THEME/COPYRIGHT"
+          mkdir -p app/src/main/assets
+          tar -C "$D/x/usr/share/icons" -cf - DMZ-White | zstd -19 -o app/src/main/assets/wayland-cursors.tzst
+          test -s app/src/main/assets/wayland-cursors.tzst
+          echo "Tema kursor DMZ-White dimasukkan ke APK: $(du -h app/src/main/assets/wayland-cursors.tzst | cut -f1)"
+
       - name: Build with Gradle
         run: ./gradlew assembleRelease
 

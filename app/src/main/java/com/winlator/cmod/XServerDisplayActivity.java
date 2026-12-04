@@ -1203,6 +1203,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
         String rootPath = imageFs.getRootDir().getPath();
         if (isWaylandEnabled()) {
+            // Wine ikut memakai tema kursor DMZ-White yang diekstrak WaylandComponent (env container/shortcut tetap bisa menimpa).
+            envVars.put("XCURSOR_PATH", rootPath + "/usr/share/icons");
+            envVars.put("XCURSOR_THEME", com.winlator.cmod.core.WaylandCursorTheme.THEME);
+            envVars.put("XCURSOR_SIZE", String.valueOf(com.winlator.cmod.core.WaylandCursorTheme.DEFAULT_SIZE));
             // Kompositor Wayland sudah membuat soket wayland-0 (dan keymap.xkb) di usr/tmp sebelum titik ini;
             // mengosongkan seluruh folder menghapusnya -> Xwayland: "could not connect to wayland server".
             File[] tmpEntries = imageFs.getTmpDir().listFiles();

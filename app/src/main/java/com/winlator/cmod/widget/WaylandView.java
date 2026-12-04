@@ -5,6 +5,8 @@ import android.hardware.display.DisplayManager;
 import android.view.Display;
 import android.view.Surface;
 import android.view.SurfaceHolder;
+import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 
 import com.droiddeck.launcher.session.SessionState;
@@ -37,7 +39,12 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     private final String driverPath, libraryName, nativeLibDir;
     private final CountDownLatch compositorReady = new CountDownLatch(1);
     private volatile boolean destroyed, firstFrame;
-    private boolean fullscreen, cursorVisible;
+    // Mode skala kompositor (Container.FULLSCREEN_*): OFF=0, FIT=1, STRETCH=2; perataan tengah=0.
+    private static final int FS_FIT = 1, FS_STRETCH = 2, ALIGN_CENTER = 0;
+    private boolean fullscreen;
+    private volatile boolean cursorVisible;
+    private WaylandCursorOverlay cursorOverlay;
+    private volatile File fallbackCursorFile;
     private int fpsLimit;
     private float zoom = 1f;
     private Runnable readyCallback;
@@ -113,6 +120,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
         android.util.Log.i(TAG, "compositor " + (started ? "started" : "attached") + " " +
                 xServer.screenInfo.width + "x" + xServer.screenInfo.height);
         compositorReady.countDown();
+        applyScaleMode();
     }
     @Override public synchronized void surfaceDestroyed(SurfaceHolder holder) {
         CompositorHost.INSTANCE.detach(holder.getSurface());
@@ -126,6 +134,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
         if (destroyed) return;
         destroyed = true;
         SessionState.running = false;
+        if (cursorOverlay != null) cursorOverlay.stop();
         WaylandCompositor.clearFirstFrameListener(firstFrameListener);
         xServer.pointer.removeOnPointerMotionListener(this);
         xServer.keyboard.removeOnKeyboardListener(this);
@@ -160,9 +169,39 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     @Override public void onKeyRelease(byte code) { WaylandCompositor.nativeSendKey((code & 255) - 8, 0); }
 
     // ── XServerRendererView ──
-    @Override public void toggleFullscreen() { fullscreen = !fullscreen; }
+    @Override public void toggleFullscreen() {
+        fullscreen = !fullscreen;
+        applyScaleMode();
+    }
     @Override public boolean isFullscreen() { return fullscreen; }
     @Override public void setCursorVisible(boolean v) { cursorVisible = v; }
+    boolean isCursorVisible() { return cursorVisible; }
+    boolean isCompositorReady() { return compositorReady.getCount() == 0; }
+    int getSceneWidth() { return xServer.screenInfo.width; }
+    int getSceneHeight() { return xServer.screenInfo.height; }
+    File getFallbackCursorFile() { return fallbackCursorFile; }
+    public void setFallbackCursorFile(File f) { fallbackCursorFile = f; }
+
+    /** Kompositor secara bawaan men-stretch scene ke seluruh layar; ikuti setelan Winlator: stretch hanya bila "fullscreen stretched" aktif, selain itu fit (letterbox). */
+    private void applyScaleMode() {
+        if (!isCompositorReady()) return;   // surfaceChanged memanggilnya lagi setelah kompositor menyala
+        WaylandCompositor.nativeSetScaleMode(fullscreen ? FS_STRETCH : FS_FIT, ALIGN_CENTER);
+    }
+
+    // Overlay kursor ditempel tepat di atas view ini (di bawah TouchpadView dan kontrol lain).
+    @Override protected void onAttachedToWindow() {
+        super.onAttachedToWindow();
+        post(this::attachCursorOverlay);
+    }
+    private void attachCursorOverlay() {
+        if (destroyed) return;
+        ViewParent parent = getParent();
+        if (!(parent instanceof ViewGroup)) return;
+        if (cursorOverlay == null) cursorOverlay = new WaylandCursorOverlay(getContext(), this);
+        if (cursorOverlay.getParent() != null) return;
+        ViewGroup group = (ViewGroup) parent;
+        group.addView(cursorOverlay, group.indexOfChild(this) + 1, new FrameLayout.LayoutParams(-1, -1));
+    }
     @Override public void setScreenOffsetYRelativeToCursor(boolean r) {}
     @Override public void setMagnifierZoom(float z) { zoom = Float.isFinite(z) ? Math.max(1f, Math.min(3f, z)) : 1f; }
     @Override public float getMagnifierZoom() { return zoom; }

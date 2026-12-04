@@ -3,6 +3,7 @@ package com.winlator.cmod.xenvironment.components;
 import android.util.Log;
 
 import com.winlator.cmod.core.EnvVars;
+import com.winlator.cmod.core.WaylandCursorTheme;
 import com.winlator.cmod.core.XwaylandInstaller;
 import com.winlator.cmod.widget.WaylandView;
 import com.winlator.cmod.xenvironment.EnvironmentComponent;
@@ -36,6 +37,9 @@ public final class WaylandComponent extends EnvironmentComponent {
             throw new IllegalStateException("Xwayland bionic tidak ditemukan. Pasang asset xwayland-bionic.tzst (lihat extra/xwayland-bionic)");
         File binDir = xwayland.getParentFile();
         File xkbDir = new File(root, "usr/share/X11/xkb");
+        // Tema kursor bawaan (DMZ-White): Winlator tidak membawa tema kursor, tanpa ini Xwayland tidak punya kursor.
+        File iconsDir = WaylandCursorTheme.ensureInstalled(environment.getContext(), root);
+        view.setFallbackCursorFile(WaylandCursorTheme.cursorFile(root, "left_ptr"));
         new File(x11, "X0").delete();
         new File(tmp, ".X0-lock").delete();
 
@@ -45,6 +49,9 @@ public final class WaylandComponent extends EnvironmentComponent {
         env.put("TMPDIR", tmp.getPath());
         env.put("HOME", environment.getImageFs().home_path);
         env.put("XKB_BIN_DIR", binDir.getPath());
+        env.put("XCURSOR_PATH", iconsDir.getPath());
+        env.put("XCURSOR_THEME", WaylandCursorTheme.THEME);
+        env.put("XCURSOR_SIZE", String.valueOf(WaylandCursorTheme.DEFAULT_SIZE));
         env.put("PATH", binDir.getPath() + ":" + root.getPath() + "/usr/bin:/system/bin");
         env.put("LD_LIBRARY_PATH", new File(binDir.getParentFile(), "lib").getPath() + ":" + root.getPath() + "/usr/lib:/system/lib64");
         env.put("FONTCONFIG_PATH", root.getPath() + "/usr/etc/fonts");

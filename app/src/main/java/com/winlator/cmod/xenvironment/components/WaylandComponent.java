@@ -94,6 +94,8 @@ public final class WaylandComponent extends EnvironmentComponent {
         cmd.add("-ac");
         cmd.add("-nolock");
         cmd.add("-nolisten"); cmd.add("tcp");
+        // Diagnosa: daftar ekstensi (DRI3/Present/MIT-SHM/GLX) yang benar-benar aktif muncul di usr/tmp/xwayland.log.
+        cmd.add("-verbose"); cmd.add("7");
         cmd.add("-xkbdir"); cmd.add(xkbDir.getPath());
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);

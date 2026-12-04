@@ -142,8 +142,22 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     }
 
     // ── Input ──
-    @Override public void onPointerMove(short x, short y) { WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, x, y); }
-    public void warpPointer(int x, int y) { WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, x, y); }
+    /**
+     * Koordinat input Winlator ada di ruang sesi (screenInfo); kompositor memakai ukuran scene yang sedang digambar
+     * (tanpa desktop = jendela terbesar, mis. 960x544), jadi koordinat diskalakan dulu ke ukuran scene.
+     */
+    private void sendSceneMotion(int x, int y) {
+        int sw = xServer.screenInfo.width, sh = xServer.screenInfo.height;
+        int[] size = new int[2];
+        if (sw > 0 && sh > 0 && WaylandCompositor.nativeSceneSize(size) >= 2 && size[0] > 0 && size[1] > 0
+                && (size[0] != sw || size[1] != sh)) {
+            x = Math.max(0, Math.min(size[0] - 1, Math.round(x * (size[0] / (float) sw))));
+            y = Math.max(0, Math.min(size[1] - 1, Math.round(y * (size[1] / (float) sh))));
+        }
+        WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, x, y);
+    }
+    @Override public void onPointerMove(short x, short y) { sendSceneMotion(x, y); }
+    public void warpPointer(int x, int y) { sendSceneMotion(x, y); }
     public void moveRelative(int dx, int dy) { WaylandCompositor.sendPointerDelta(dx, dy); }
 
     private static int evdevButton(Pointer.Button b) {
@@ -163,7 +177,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
             android.util.Log.d(TAG, "button press " + b + " at pointer " + px + "," + py +
                     " (screen " + xServer.screenInfo.width + "x" + xServer.screenInfo.height +
                     ", relative=" + xServer.isRelativeMouseMovement() + ")");
-            WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, px, py);
+            sendSceneMotion(px, py);
             WaylandCompositor.nativeSendSceneInput(SCENE_BUTTON, code, 1);
         }
         else if (b == Pointer.Button.BUTTON_SCROLL_UP) WaylandCompositor.nativeSendSceneInput(SCENE_WHEEL, -1, 0);

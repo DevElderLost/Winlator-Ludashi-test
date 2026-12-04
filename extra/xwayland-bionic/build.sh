@@ -134,7 +134,8 @@ grep -q 'can only be used by root' os/utils.c && { echo "GAGAL: patch -nolock di
 # Filter seccomp aplikasi Android memblokir syscall itu -> SIGSYS ("Caught signal 31 (Bad system call)"), xkbcomp tidak pernah jalan
 # -> "XKB: Failed to compile keymap". uid/gid tidak berubah, jadi panggilannya aman dibuang.
 perl -0pi -e 's/\bset(u|g)id\s*\(\s*get\1id\s*\(\s*\)\s*\)/0/g' os/utils.c
-grep -n -E 'set(u|g)id *\(' os/utils.c && { echo "GAGAL: masih ada setuid/setgid di os/utils.c"; exit 1; }
+# Cek hanya panggilan nyata: baris komentar upstream (mis. "/* ... running setuid (euid == 0 ...) */") bukan panggilan syscall.
+if grep -n -E '\bset(u|g)id *\(' os/utils.c | grep -v -E '^[0-9]+:[[:space:]]*(/\*|\*|//)'; then echo "GAGAL: masih ada setuid/setgid di os/utils.c"; exit 1; fi
 # Android tidak punya /bin/sh (shell ada di /system/bin/sh); Popen() memakai execl("/bin/sh", ...)
 sed -i 's#"/bin/sh"#"/system/bin/sh"#g' os/utils.c
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"

@@ -57,6 +57,7 @@ ms() { # dir [meson args]
 
 # bionic tidak punya libpthread/librt terpisah (fungsinya sudah di libc), tapi os/meson.build memanggil
 # cc.find_library('pthread') -> "ERROR: C shared or static library 'pthread' not found". Sediakan stub .a kosong.
+mkdir -p "$PFX/lib"
 echo 'int ludashi_stub_dummy;' > "$W/stub.c"
 $CC -c -fPIC "$W/stub.c" -o "$W/stub.o"
 for l in pthread rt; do [ -f "$PFX/lib/lib$l.a" ] || llvm-ar rcs "$PFX/lib/lib$l.a" "$W/stub.o"; done

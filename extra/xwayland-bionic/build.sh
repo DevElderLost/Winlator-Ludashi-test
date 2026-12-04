@@ -55,6 +55,12 @@ ms() { # dir [meson args]
   env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup "$d/b" "$d" --cross-file "$W/cross.txt" --default-library static --prefix "$PFX" --libdir lib "$@" && ninja -C "$d/b" install
 }
 
+# bionic tidak punya libpthread/librt terpisah (fungsinya sudah di libc), tapi os/meson.build memanggil
+# cc.find_library('pthread') -> "ERROR: C shared or static library 'pthread' not found". Sediakan stub .a kosong.
+echo 'int ludashi_stub_dummy;' > "$W/stub.c"
+$CC -c -fPIC "$W/stub.c" -o "$W/stub.o"
+for l in pthread rt; do [ -f "$PFX/lib/lib$l.a" ] || llvm-ar rcs "$PFX/lib/lib$l.a" "$W/stub.o"; done
+
 # --- dependensi ---
 get https://github.com/libffi/libffi/releases/download/v3.4.6/libffi-3.4.6.tar.gz libffi;      ac libffi
 # versi library wayland harus SAMA dengan wayland-scanner sistem (meson mewajibkan scanner native = versi project)
@@ -76,6 +82,13 @@ get https://www.x.org/releases/individual/lib/libxkbfile-1.1.3.tar.xz libxkbfile
 get https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz libfontenc;               ac libfontenc --with-zlib
 get https://www.x.org/releases/individual/lib/libXfont2-2.0.7.tar.xz libXfont2;                 ac libXfont2 --disable-freetype --disable-fc --disable-devel-docs
 get https://www.x.org/releases/individual/lib/libxcvt-0.1.2.tar.xz libxcvt;                     ms libxcvt
+# Xwayland selalu mengompilasi miext/sync/misyncshm.c (butuh <X11/xshmfence.h>); juga wajib untuk DRI3
+get https://www.x.org/releases/individual/lib/libxshmfence-1.3.2.tar.xz libxshmfence;           ac libxshmfence
+# libdrm: dibutuhkan DRI3 (driver GPU dimatikan semua; hanya header + libdrm inti)
+get https://dri.freedesktop.org/libdrm/libdrm-2.4.124.tar.xz libdrm
+ms libdrm -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled \
+  -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled -Dvc4=disabled -Detnaviv=disabled -Dudev=false \
+  -Dvalgrind=disabled -Dcairo-tests=disabled -Dman-pages=disabled -Dtests=false
 get https://www.openssl.org/source/openssl-3.0.15.tar.gz openssl
 (cd openssl && ANDROID_NDK_HOME=$ANDROID_NDK_ROOT ./Configure android-arm64 -D__ANDROID_API__=$API no-shared no-tests --prefix="$PFX" --libdir=lib && make -j"$(nproc)" build_libs && make install_dev)
 
@@ -110,15 +123,10 @@ open(p,'w').write(s)
 PY
 sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
-# bionic tidak punya libpthread/librt terpisah (fungsinya sudah di libc), tapi os/meson.build memanggil
-# cc.find_library('pthread') -> "ERROR: C shared or static library 'pthread' not found". Sediakan stub .a kosong.
-echo 'int ludashi_stub_dummy;' > "$W/stub.c"
-$CC -c -fPIC "$W/stub.c" -o "$W/stub.o"
-for l in pthread rt; do [ -f "$PFX/lib/lib$l.a" ] || llvm-ar rcs "$PFX/lib/lib$l.a" "$W/stub.o"; done
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
 env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
   -Dmitshm=false -Dxres=false -Dxv=false -Dsecure-rpc=false -Dscreensaver=false -Dxdmcp=false -Dglx=false \
-  -Ddri3=false -Dxinerama=false -Dxace=false -Dxcsecurity=false -Dxf86bigfont=false -Ddrm=false -Dglamor=false \
+  -Ddri3=true -Dxinerama=false -Dxace=false -Dxcsecurity=false -Dxf86bigfont=false -Ddrm=true -Dglamor=false \
   -Dxvfb=false -Dlibunwind=false -Dipv6=false -Dsha1=libcrypto -Ddefault_font_path="$PFX/share/fonts" \
   -Dc_link_args="-L$PFX/lib -static-libstdc++"
 ninja -C b

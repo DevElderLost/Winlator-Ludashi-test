@@ -130,6 +130,13 @@ sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMP
 # (/tmp tidak bisa ditulis di Android) -> "Fatal server error: Could not create lock file". Cabang non-root diganti agar tetap men-set nolock.
 perl -0pi -e 's/ErrorF\s*\(\s*"Warning: the -nolock option can only be used by root\\n"\s*\)\s*;/nolock = TRUE;/' os/utils.c
 grep -q 'can only be used by root' os/utils.c && { echo "GAGAL: patch -nolock di os/utils.c tidak cocok"; exit 1; }
+# Popen()/System() di os/utils.c (dipakai untuk menjalankan xkbcomp) memanggil setgid(getgid())/setuid(getuid()) di proses anak.
+# Filter seccomp aplikasi Android memblokir syscall itu -> SIGSYS ("Caught signal 31 (Bad system call)"), xkbcomp tidak pernah jalan
+# -> "XKB: Failed to compile keymap". uid/gid tidak berubah, jadi panggilannya aman dibuang.
+perl -0pi -e 's/\bset(u|g)id\s*\(\s*get\1id\s*\(\s*\)\s*\)/0/g' os/utils.c
+grep -n -E 'set(u|g)id *\(' os/utils.c && { echo "GAGAL: masih ada setuid/setgid di os/utils.c"; exit 1; }
+# Android tidak punya /bin/sh (shell ada di /system/bin/sh); Popen() memakai execl("/bin/sh", ...)
+sed -i 's#"/bin/sh"#"/system/bin/sh"#g' os/utils.c
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
 # libXfont2.a (gunzip.c) memanggil inflate*; -lz dari libz.so milik NDK/sistem Android harus ditambah manual di link akhir Xwayland

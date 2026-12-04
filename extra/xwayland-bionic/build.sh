@@ -84,7 +84,10 @@ get https://www.x.org/releases/individual/lib/libfontenc-1.1.8.tar.xz libfontenc
 get https://www.x.org/releases/individual/lib/libXfont2-2.0.7.tar.xz libXfont2;                 ac libXfont2 --disable-freetype --disable-fc --disable-devel-docs
 get https://www.x.org/releases/individual/lib/libxcvt-0.1.2.tar.xz libxcvt;                     ms libxcvt
 # Xwayland selalu mengompilasi miext/sync/misyncshm.c (butuh <X11/xshmfence.h>); juga wajib untuk DRI3
-get https://www.x.org/releases/individual/lib/libxshmfence-1.3.2.tar.xz libxshmfence;           ac libxshmfence
+# libxshmfence meng-include <values.h> (header glibc, tidak ada di bionic) -> "fatal error: 'values.h' file not found"; sediakan shim khusus build ini
+mkdir -p "$W/compat"
+printf '#include <limits.h>\n#ifndef MAXINT\n#define MAXINT INT_MAX\n#endif\n' > "$W/compat/values.h"
+get https://www.x.org/releases/individual/lib/libxshmfence-1.3.2.tar.xz libxshmfence;           ac libxshmfence CPPFLAGS="-I$W/compat"
 # libdrm: dibutuhkan DRI3 (driver GPU dimatikan semua; hanya header + libdrm inti)
 get https://dri.freedesktop.org/libdrm/libdrm-2.4.124.tar.xz libdrm
 ms libdrm -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled \

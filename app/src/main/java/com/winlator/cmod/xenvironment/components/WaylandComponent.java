@@ -59,7 +59,6 @@ public final class WaylandComponent extends EnvironmentComponent {
         cmd.add("-nolock");
         cmd.add("-nolisten"); cmd.add("tcp");
         cmd.add("-xkbdir"); cmd.add(xkbDir.getPath());
-        cmd.add("-extension"); cmd.add("MIT-SHM");
         try {
             ProcessBuilder pb = new ProcessBuilder(cmd);
             pb.directory(tmp);  // xtrans memakai path relatif ".X11-unix/X0" (lihat build.sh)

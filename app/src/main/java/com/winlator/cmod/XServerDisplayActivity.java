@@ -764,8 +764,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     // mis. Xwayland (mode Wayland) gagal start: tampilkan pesan dan tutup sesi, jangan crash aplikasi
                     Log.e("XServerDisplayActivity", "setupXEnvironment gagal", e);
                     runOnUiThread(() -> {
-                        Toast.makeText(this, String.valueOf(e.getMessage()), Toast.LENGTH_LONG).show();
-                        exit();
+                        if (isFinishing() || isDestroyed()) return;
+                        new androidx.appcompat.app.AlertDialog.Builder(this)
+                                .setTitle("Gagal memulai Wayland")
+                                .setMessage(String.valueOf(e.getMessage()))
+                                .setCancelable(false)
+                                .setPositiveButton(android.R.string.ok, (d, w) -> exit())
+                                .show();
                     });
                 }
             });

@@ -126,6 +126,10 @@ s=s.replace('if (getpgrp() == 0)\n            setpgid(0, 0);','')
 open(p,'w').write(s)
 PY
 sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
+# Xwayland menolak -nolock bila bukan root ("Warning: the -nolock option can only be used by root") lalu gagal membuat /tmp/.tX0-lock
+# (/tmp tidak bisa ditulis di Android) -> "Fatal server error: Could not create lock file". Izinkan -nolock untuk semua uid.
+perl -0pi -e 's/(strcmp\(argv\[i\], "-nolock"\) == 0\) \{\s*)if \(getuid\(\) != 0\)\s*ErrorF\([^;]*;\s*else\s*nolock = TRUE;/$1nolock = TRUE;/' os/utils.c
+grep -q 'can only be used by root' os/utils.c && { echo "GAGAL: patch -nolock di os/utils.c tidak cocok"; exit 1; }
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
 # libXfont2.a (gunzip.c) memanggil inflate*; -lz dari libz.so milik NDK/sistem Android harus ditambah manual di link akhir Xwayland

@@ -156,7 +156,16 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     }
     @Override public void onPointerButtonPress(Pointer.Button b) {
         int code = evdevButton(b);
-        if (code != 0) WaylandCompositor.nativeSendSceneInput(SCENE_BUTTON, code, 1);
+        if (code != 0) {
+            // Samakan pointer kompositor dengan pointer Java tepat sebelum klik: klik jatuh di posisi kursor,
+            // bukan di posisi lama kompositor. Log membantu melacak bila posisinya masih salah.
+            short px = xServer.pointer.getX(), py = xServer.pointer.getY();
+            android.util.Log.d(TAG, "button press " + b + " at pointer " + px + "," + py +
+                    " (screen " + xServer.screenInfo.width + "x" + xServer.screenInfo.height +
+                    ", relative=" + xServer.isRelativeMouseMovement() + ")");
+            WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, px, py);
+            WaylandCompositor.nativeSendSceneInput(SCENE_BUTTON, code, 1);
+        }
         else if (b == Pointer.Button.BUTTON_SCROLL_UP) WaylandCompositor.nativeSendSceneInput(SCENE_WHEEL, -1, 0);
         else if (b == Pointer.Button.BUTTON_SCROLL_DOWN) WaylandCompositor.nativeSendSceneInput(SCENE_WHEEL, 1, 0);
     }

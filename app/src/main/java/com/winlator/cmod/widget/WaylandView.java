@@ -49,6 +49,17 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     private float zoom = 1f;
     private Runnable readyCallback;
     private final Runnable firstFrameListener;
+    // Saat program mengunci pointer lalu melepasnya, pointer Java disamakan ke posisi kompositor (tanpa mengirim gerakan).
+    private final WaylandCompositor.PointerLockListener pointerLockListener = (locked, x, y) -> {
+        if (locked || destroyed) return;
+        float[] p = new float[2];
+        if (!sceneToScreen(x, y, p)) return;
+        final int sx = Math.round(p[0]), sy = Math.round(p[1]);
+        post(() -> {
+            xServer.pointer.setX(sx);
+            xServer.pointer.setY(sy);
+        });
+    };
 
     public WaylandView(Context context, XServer inputProxy, String xdgRuntimeDir,
                        String driverPath, String libraryName, String nativeLibDir) {
@@ -68,6 +79,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
             if (readyCallback != null) readyCallback.run();
         });
         WaylandCompositor.setFirstFrameListener(firstFrameListener);
+        WaylandCompositor.setPointerLockListener(pointerLockListener);
         getHolder().addCallback(this);
     }
 
@@ -136,6 +148,7 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
         SessionState.running = false;
         if (cursorOverlay != null) cursorOverlay.stop();
         WaylandCompositor.clearFirstFrameListener(firstFrameListener);
+        WaylandCompositor.clearPointerLockListener(pointerLockListener);
         xServer.pointer.removeOnPointerMotionListener(this);
         xServer.keyboard.removeOnKeyboardListener(this);
         CompositorHost.INSTANCE.detach(null);
@@ -143,22 +156,100 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
 
     // ── Input ──
     /**
-     * Koordinat input Winlator ada di ruang sesi (screenInfo); kompositor memakai ukuran scene yang sedang digambar
-     * (tanpa desktop = jendela terbesar, mis. 960x544), jadi koordinat diskalakan dulu ke ukuran scene.
+     * Geometri pemetaan: g = {view W, view H, screenInfo W, screenInfo H, scene W, scene H}.
+     * screenInfo = ruang koordinat input Winlator; scene = ukuran yang sedang digambar kompositor
+     * (tanpa desktop = jendela terbesar, mis. 960x544). Keduanya bisa beda ukuran DAN beda rasio.
      */
-    private void sendSceneMotion(int x, int y) {
+    private boolean geometry(float[] g) {
         int sw = xServer.screenInfo.width, sh = xServer.screenInfo.height;
+        float vw = getWidth(), vh = getHeight();
+        if (sw <= 0 || sh <= 0 || vw <= 0 || vh <= 0) return false;
         int[] size = new int[2];
-        if (sw > 0 && sh > 0 && WaylandCompositor.nativeSceneSize(size) >= 2 && size[0] > 0 && size[1] > 0
-                && (size[0] != sw || size[1] != sh)) {
-            x = Math.max(0, Math.min(size[0] - 1, Math.round(x * (size[0] / (float) sw))));
-            y = Math.max(0, Math.min(size[1] - 1, Math.round(y * (size[1] / (float) sh))));
+        int cw = sw, ch = sh;
+        if (WaylandCompositor.nativeSceneSize(size) >= 2 && size[0] > 0 && size[1] > 0) { cw = size[0]; ch = size[1]; }
+        g[0] = vw; g[1] = vh; g[2] = sw; g[3] = sh; g[4] = cw; g[5] = ch;
+        return true;
+    }
+
+    /**
+     * screenInfo -> piksel scene. Dua langkah yang sama persis dengan yang dipakai di layar:
+     * (1) screenInfo -> piksel view (TouchpadView.updateXform), (2) piksel view -> scene (kebalikan skala
+     * kompositor / WaylandCursorOverlay). Dengan begitu titik yang disentuh = titik tempat kursor digambar,
+     * walaupun rasio scene beda dengan rasio screenInfo (sebelumnya hanya diskalakan per sumbu).
+     */
+    private boolean screenToScene(float x, float y, float[] out) {
+        float[] g = new float[6];
+        if (!geometry(g)) return false;
+        float vw = g[0], vh = g[1], sw = g[2], sh = g[3], cw = g[4], ch = g[5];
+        float vx, vy;
+        if (fullscreen) { vx = x * vw / sw; vy = y * vh / sh; }
+        else {
+            float a = Math.min(vw / sw, vh / sh);
+            vx = (vw - sw * a) * 0.5f + x * a;
+            vy = (vh - sh * a) * 0.5f + y * a;
         }
-        WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, x, y);
+        float cx, cy;
+        if (fullscreen) { cx = vx * cw / vw; cy = vy * ch / vh; }
+        else {
+            float a = Math.min(vw / cw, vh / ch);
+            cx = (vx - (vw - cw * a) * 0.5f) / a;
+            cy = (vy - (vh - ch * a) * 0.5f) / a;
+        }
+        out[0] = Math.max(0f, Math.min(cw - 1, cx));
+        out[1] = Math.max(0f, Math.min(ch - 1, cy));
+        return true;
+    }
+
+    /** Kebalikan {@link #screenToScene}: piksel scene -> screenInfo (dipakai saat pointer lock berakhir). */
+    private boolean sceneToScreen(float cx, float cy, float[] out) {
+        float[] g = new float[6];
+        if (!geometry(g)) return false;
+        float vw = g[0], vh = g[1], sw = g[2], sh = g[3], cw = g[4], ch = g[5];
+        float vx, vy;
+        if (fullscreen) { vx = cx * vw / cw; vy = cy * vh / ch; }
+        else {
+            float a = Math.min(vw / cw, vh / ch);
+            vx = (vw - cw * a) * 0.5f + cx * a;
+            vy = (vh - ch * a) * 0.5f + cy * a;
+        }
+        float x, y;
+        if (fullscreen) { x = vx * sw / vw; y = vy * sh / vh; }
+        else {
+            float a = Math.min(vw / sw, vh / sh);
+            x = (vx - (vw - sw * a) * 0.5f) / a;
+            y = (vy - (vh - sh * a) * 0.5f) / a;
+        }
+        out[0] = Math.max(0f, Math.min(sw - 1, x));
+        out[1] = Math.max(0f, Math.min(sh - 1, y));
+        return true;
+    }
+
+    private void sendSceneMotion(int x, int y) {
+        float[] p = new float[2];
+        if (screenToScene(x, y, p)) WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, Math.round(p[0]), Math.round(p[1]));
+        else WaylandCompositor.nativeSendSceneInput(SCENE_MOTION, x, y);
     }
     @Override public void onPointerMove(short x, short y) { sendSceneMotion(x, y); }
     public void warpPointer(int x, int y) { sendSceneMotion(x, y); }
-    public void moveRelative(int dx, int dy) { WaylandCompositor.sendPointerDelta(dx, dy); }
+
+    /**
+     * Delta trackpad/relative dalam piksel screenInfo -> piksel scene (faktor skala yang sama dengan
+     * screenToScene), supaya kursor kompositor bergerak sejauh yang digerakkan jari. Sebelumnya delta
+     * dikirim mentah (1:1) sementara posisi absolut diskalakan, sehingga keduanya makin menyimpang.
+     */
+    public void moveRelative(int dx, int dy) {
+        float[] g = new float[6];
+        float kx = 1f, ky = 1f;
+        if (geometry(g)) {
+            float vw = g[0], vh = g[1], sw = g[2], sh = g[3], cw = g[4], ch = g[5];
+            if (fullscreen) { kx = cw / sw; ky = ch / sh; }
+            else {
+                float k = Math.min(vw / sw, vh / sh) / Math.min(vw / cw, vh / ch);
+                kx = k; ky = k;
+            }
+        }
+        WaylandCompositor.sendPointerDelta(dx * kx, dy * ky);
+    }
 
     private static int evdevButton(Pointer.Button b) {
         switch (b) {
@@ -171,13 +262,12 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     @Override public void onPointerButtonPress(Pointer.Button b) {
         int code = evdevButton(b);
         if (code != 0) {
-            // Samakan pointer kompositor dengan pointer Java tepat sebelum klik: klik jatuh di posisi kursor,
-            // bukan di posisi lama kompositor. Log membantu melacak bila posisinya masih salah.
-            short px = xServer.pointer.getX(), py = xServer.pointer.getY();
-            android.util.Log.d(TAG, "button press " + b + " at pointer " + px + "," + py +
-                    " (screen " + xServer.screenInfo.width + "x" + xServer.screenInfo.height +
-                    ", relative=" + xServer.isRelativeMouseMovement() + ")");
-            sendSceneMotion(px, py);
+            // Klik jatuh di posisi pointer kompositor SAAT INI. Pointer itu sudah disinkronkan oleh jalur
+            // absolut (onPointerMove) dan jalur delta (moveRelative), jadi tidak ada lagi warp ke pointer Java
+            // di sini: pointer Java (ruang screenInfo, bisa menyimpang) dulu di-warp ke kompositor tepat sebelum
+            // klik, yang membuat kursor melompat dan, saat pointer lock aktif, menjadi gerakan relatif palsu.
+            android.util.Log.d(TAG, "button press " + b + " (screen " + xServer.screenInfo.width + "x" +
+                    xServer.screenInfo.height + ", relative=" + xServer.isRelativeMouseMovement() + ")");
             WaylandCompositor.nativeSendSceneInput(SCENE_BUTTON, code, 1);
         }
         else if (b == Pointer.Button.BUTTON_SCROLL_UP) WaylandCompositor.nativeSendSceneInput(SCENE_WHEEL, -1, 0);

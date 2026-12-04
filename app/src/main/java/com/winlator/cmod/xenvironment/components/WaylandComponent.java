@@ -18,11 +18,32 @@ public final class WaylandComponent extends EnvironmentComponent {
     private static final String TAG = "WaylandComponent";
     private final WaylandView view;
     private final String geometry;
+    private final boolean nativeWayland;
     private volatile Process process;
 
     public WaylandComponent(WaylandView view, String geometry) {
+        this(view, geometry, false);
+    }
+
+    /**
+     * @param nativeWayland true = Wine memakai winewayland.drv langsung ke kompositor (tanpa Xwayland).
+     *                      Xwayland bionic dibuild tanpa glamor/DRI3 dan tanpa MIT-SHM, sehingga WSI X11 milik
+     *                      wrapper Vulkan (DXVK/VKD3D) tidak punya jalur present: swapchain terbentuk lalu game macet.
+     */
+    public WaylandComponent(WaylandView view, String geometry, boolean nativeWayland) {
         this.view = view;
         this.geometry = geometry;
+        this.nativeWayland = nativeWayland;
+    }
+
+    /** True bila build Wine/Proton punya winewayland (unix .so), syarat untuk jalur Wayland native. */
+    public static boolean wineHasWaylandDriver(String winePath) {
+        if (winePath == null || winePath.isEmpty()) return false;
+        String[] dirs = {"aarch64-unix", "x86_64-unix"};
+        for (String dir : dirs) {
+            if (new File(winePath, "lib/wine/" + dir + "/winewayland.so").isFile()) return true;
+        }
+        return false;
     }
 
     @Override public void start() {
@@ -31,6 +52,14 @@ public final class WaylandComponent extends EnvironmentComponent {
         File x11 = new File(tmp, ".X11-unix");
         x11.mkdirs();
         if (!view.awaitCompositor(20000)) throw new IllegalStateException("Kompositor Wayland tidak menyala (Surface tidak valid)");
+
+        if (nativeWayland) {
+            // Tema kursor tetap dipasang (XCURSOR_PATH dipakai Wine); Xwayland tidak dijalankan.
+            File nativeIcons = WaylandCursorTheme.ensureInstalled(environment.getContext(), root);
+            view.setFallbackCursorFile(WaylandCursorTheme.cursorFile(root, "left_ptr"));
+            Log.i(TAG, "Wayland native (winewayland.drv): Xwayland dilewati, soket " + new File(tmp, "wayland-0") + " (icons " + nativeIcons + ")");
+            return;
+        }
 
         File xwayland = XwaylandInstaller.ensure(environment.getContext(), root);
         if (xwayland == null)

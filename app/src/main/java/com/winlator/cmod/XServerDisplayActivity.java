@@ -756,6 +756,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 extractGraphicsDriverFiles();
                 changeWineAudioDriver();
                 applyGameRefreshRateUnlock();
+                applyWineGraphicsDriver();
                 try {
                     setupXEnvironment();
                 } catch (PackageManager.NameNotFoundException e) {
@@ -1207,6 +1208,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             envVars.put("XCURSOR_PATH", rootPath + "/usr/share/icons");
             envVars.put("XCURSOR_THEME", com.winlator.cmod.core.WaylandCursorTheme.THEME);
             envVars.put("XCURSOR_SIZE", String.valueOf(com.winlator.cmod.core.WaylandCursorTheme.DEFAULT_SIZE));
+            if (isNativeWaylandSession()) {
+                // Wine bicara Wayland langsung ke kompositor tertanam (winewayland.drv + Vulkan WSI Wayland/dmabuf).
+                envVars.put("WAYLAND_DISPLAY", "wayland-0");
+                envVars.put("XDG_RUNTIME_DIR", imageFs.getTmpDir().getPath());
+                envVars.put("DISPLAY", "");
+            }
             // Kompositor Wayland sudah membuat soket wayland-0 (dan keymap.xkb) di usr/tmp sebelum titik ini;
             // mengosongkan seluruh folder menghapusnya -> Xwayland: "could not connect to wayland server".
             File[] tmpEntries = imageFs.getTmpDir().listFiles();
@@ -1288,7 +1295,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (isWaylandEnabled()) {
             // Display Server Wayland: Xwayland (bionic) melayani DISPLAY=:0, tanpa konektor X11 Java.
             environment.addComponent(new com.winlator.cmod.xenvironment.components.WaylandComponent(
-                    (com.winlator.cmod.widget.WaylandView) xServerView, xServer.screenInfo.toString()));
+                    (com.winlator.cmod.widget.WaylandView) xServerView, xServer.screenInfo.toString(),
+                    isNativeWaylandSession()));
         } else {
             environment.addComponent(
                     new XServerComponent(
@@ -3135,6 +3143,40 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
     }
 
+
+    /**
+     * Mode Wayland: Xwayland bionic tidak punya DRI3/MIT-SHM, jadi Vulkan (DXVK/VKD3D lewat wrapper) yang present
+     * lewat WSI X11 membuat swapchain lalu macet (kompositor: "0 GPU frames from games"). Bila Wine punya
+     * winewayland.drv, pakai jalur Wayland native; extra "waylandXwayland"=1 (container/shortcut) memaksa Xwayland.
+     */
+    private boolean isNativeWaylandSession() {
+        if (!isWaylandEnabled() || wineInfo == null) return false;
+        String base = container != null ? container.getExtra("waylandXwayland", "") : "";
+        String opt = shortcut != null ? shortcut.getExtra("waylandXwayland", base) : base;
+        if ("1".equals(opt)) return false;
+        return com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path);
+    }
+
+    private void applyWineGraphicsDriver() {
+        final String driversKey = "Software\\Wine\\Drivers";
+        File userRegFile = new File(imageFs.getRootDir(), ImageFs.WINEPREFIX + "/user.reg");
+        if (!userRegFile.isFile()) return;
+        boolean nativeWayland = isNativeWaylandSession();
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
+            if (nativeWayland) {
+                registryEditor.setStringValue(driversKey, "Graphics", "wayland");
+            } else if ("wayland".equals(registryEditor.getStringValue(driversKey, "Graphics"))) {
+                registryEditor.removeValue(driversKey, "Graphics");
+            }
+        }
+        Log.d("XServerDisplayActivity", "Wine graphics driver: " + (nativeWayland ? "wayland (native)" : "default (x11/Xwayland)"));
+        if (isWaylandEnabled() && !nativeWayland && !(wineInfo != null && com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path))) {
+            Log.w("XServerDisplayActivity", "Wine ini tidak punya winewayland.so: Vulkan/DXVK lewat Xwayland tidak punya jalur present (tanpa DRI3/MIT-SHM)");
+            runOnUiThread(() -> android.widget.Toast.makeText(this,
+                    "Wine ini tanpa winewayland.drv: game Vulkan/DXVK bisa macet di mode Wayland (Xwayland tanpa DRI3). Pakai Proton dengan winewayland atau mode X11.",
+                    android.widget.Toast.LENGTH_LONG).show());
+        }
+    }
 
     private void applyGameRefreshRateUnlock() {
         final String x11DriverKey = "Software\\Wine\\X11 Driver";

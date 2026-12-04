@@ -446,6 +446,23 @@ public class InputControlsView extends View {
         return (int)Mathf.roundTo(getHeight(), snappingSize);
     }
 
+    /**
+     * Dipanggil saat profil diganti/disembunyikan: elemen yang sedang ditekan tidak pernah menerima handleTouchUp,
+     * sehingga tombol mouse X-server tetap "ditekan": pointer.setButton hanya memicu listener bila status berubah,
+     * dan pressPointerButtonLeft menolak menekan selama tombolnya masih tercatat ditekan.
+     * Di mode Wayland itu terlihat sebagai pointer bisa bergerak tetapi klik tidak pernah masuk.
+     */
+    public void releasePointerState() {
+        mouseMoveOffset.set(0, 0);
+        updateMouseMoveTimer();
+        if (xServer != null) {
+            Pointer.Button[] buttons = { Pointer.Button.BUTTON_LEFT, Pointer.Button.BUTTON_MIDDLE, Pointer.Button.BUTTON_RIGHT };
+            for (Pointer.Button b : buttons)
+                if (xServer.pointer.isButtonPressed(b)) xServer.injectPointerButtonRelease(b);
+        }
+        if (touchpadView != null) touchpadView.setPointerButtonLeftEnabled(true);
+    }
+
     private synchronized void updateMouseMoveTimer() {
         if (mouseMoveOffset.x == 0 && mouseMoveOffset.y == 0) {
             if (mouseMoveTimer != null) {

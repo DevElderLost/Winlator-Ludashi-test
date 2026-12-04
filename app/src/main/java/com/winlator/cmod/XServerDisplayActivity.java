@@ -262,10 +262,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 if (touchpadView != null) {
                     touchpadView.requestFocus();
                     touchpadView.requestPointerCapture();
-                    touchpadView.setOnCapturedPointerListener((view, event) -> {
+                    final View.OnCapturedPointerListener capturedListener = (view, event) -> {
                         handleCapturedPointer(event);
                         return true;
-                    });
+                    };
+                    touchpadView.setOnCapturedPointerListener(capturedListener);
+                    // Event captured dikirim ke view yang sedang fokus. Saat profil virtual control aktif,
+                    // fokus ada di InputControlsView (showInputControls), jadi tanpa listener ini klik dan gerak mouse
+                    // fisik hilang begitu saja. Pointer capture sendiri berlaku per window, bukan per view.
+                    if (inputControlsView != null) inputControlsView.setOnCapturedPointerListener(capturedListener);
                 }
             }, 100);
         }
@@ -425,6 +430,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 if (touchpadView != null) {
                     touchpadView.releasePointerCapture();
                     touchpadView.setOnCapturedPointerListener(null);
+                    if (inputControlsView != null) inputControlsView.setOnCapturedPointerListener(null);
                 }
             }
 
@@ -857,9 +863,12 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
             case MotionEvent.ACTION_MOVE:
             case MotionEvent.ACTION_HOVER_MOVE: {
+                // getX/getY pada pointer capture adalah DELTA: pakai skala xform saja. Transform penuh ikut menambah
+                // translasi letterbox (-viewOffset) di setiap event sehingga kursor hanyut sendiri.
                 float[] p = XForm.transformPoint(xform, event.getX(), event.getY());
-                int dx = (int) p[0];
-                int dy = (int) p[1];
+                float[] p0 = XForm.transformPoint(xform, 0, 0);
+                int dx = Math.round(p[0] - p0[0]);
+                int dy = Math.round(p[1] - p0[1]);
                 if (xServer.isRelativeMouseMovement())
                     winHandler.mouseEvent(MouseEventFlags.MOVE, dx, dy, 0);
                 else
@@ -1111,6 +1120,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (touchpadView != null) {
                 touchpadView.releasePointerCapture();
                 touchpadView.setOnCapturedPointerListener(null);
+                if (inputControlsView != null) inputControlsView.setOnCapturedPointerListener(null);
             }
         }
     }
@@ -2548,6 +2558,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             timeoutHandler.removeCallbacks(hideControlsRunnable);
         }
 
+        inputControlsView.releasePointerState();   // tombol mouse macet dari profil sebelumnya
         inputControlsView.setProfile(profile);
         inputControlsView.setVisibility(View.VISIBLE);
         inputControlsView.requestFocus();
@@ -2564,6 +2575,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             timeoutHandler.removeCallbacks(hideControlsRunnable);
         }
 
+        inputControlsView.releasePointerState();
         inputControlsView.setShowTouchscreenControls(true);
         inputControlsView.setVisibility(View.GONE);
         inputControlsView.setProfile(null);

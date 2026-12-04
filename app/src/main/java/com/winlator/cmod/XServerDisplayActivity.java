@@ -1202,7 +1202,20 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 : "-all");
 
         String rootPath = imageFs.getRootDir().getPath();
-        FileUtils.clear(imageFs.getTmpDir());
+        if (isWaylandEnabled()) {
+            // Kompositor Wayland sudah membuat soket wayland-0 (dan keymap.xkb) di usr/tmp sebelum titik ini;
+            // mengosongkan seluruh folder menghapusnya -> Xwayland: "could not connect to wayland server".
+            File[] tmpEntries = imageFs.getTmpDir().listFiles();
+            if (tmpEntries != null) {
+                for (File entry : tmpEntries) {
+                    String entryName = entry.getName();
+                    if (entryName.startsWith("wayland-") || entryName.equals("keymap.xkb") || entryName.equals("test-input")) continue;
+                    FileUtils.delete(entry);
+                }
+            }
+        } else {
+            FileUtils.clear(imageFs.getTmpDir());
+        }
 
         guestProgramLauncherComponent = new GuestProgramLauncherComponent(
                 contentsManager,

@@ -128,11 +128,12 @@ PY
 sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
+# libXfont2.a (gunzip.c) memanggil inflate*; -lz dari libz.so milik NDK/sistem Android harus ditambah manual di link akhir Xwayland
 env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
   -Dmitshm=false -Dxres=false -Dxv=false -Dsecure-rpc=false -Dscreensaver=false -Dxdmcp=false -Dglx=false \
   -Ddri3=true -Dxinerama=false -Dxace=false -Dxcsecurity=false -Dxf86bigfont=false -Ddrm=true -Dglamor=false \
   -Dxvfb=false -Dlibunwind=false -Dipv6=false -Dsha1=libcrypto -Ddefault_font_path="$PFX/share/fonts" \
-  -Dc_link_args="-L$PFX/lib -static-libstdc++"
+  -Dc_link_args="-L$PFX/lib -static-libstdc++ -lz"
 ninja -C b
 cd "$W"
 mkdir -p pkg/bin

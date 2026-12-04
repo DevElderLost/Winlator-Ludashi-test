@@ -1213,6 +1213,13 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 envVars.put("WAYLAND_DISPLAY", "wayland-0");
                 envVars.put("XDG_RUNTIME_DIR", imageFs.getTmpDir().getPath());
                 envVars.put("DISPLAY", "");
+            } else {
+                // Xwayland: DRI3/Present terdaftar tetapi present Vulkan via jalur DRI3 macet (0 GPU frames from games).
+                // Paksa WSI X11 milik wrapper ke jalur software (xcb_put_image, tanpa MIT-SHM/DRI3). Lebih lambat,
+                // tetapi tidak bergantung pada DRI3. Matikan dengan extra "waylandWsiSw"=0 (container/shortcut).
+                String wsiBase = container != null ? container.getExtra("waylandWsiSw", "1") : "1";
+                String wsiOpt = shortcut != null ? shortcut.getExtra("waylandWsiSw", wsiBase) : wsiBase;
+                if (!"0".equals(wsiOpt)) envVars.put("MESA_VK_WSI_DEBUG", "sw");
             }
             // Kompositor Wayland sudah membuat soket wayland-0 (dan keymap.xkb) di usr/tmp sebelum titik ini;
             // mengosongkan seluruh folder menghapusnya -> Xwayland: "could not connect to wayland server".

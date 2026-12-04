@@ -110,6 +110,11 @@ open(p,'w').write(s)
 PY
 sed -i 's#strcpy(outdir, "/tmp/");#strcpy(outdir, getenv("TMPDIR") ? getenv("TMPDIR") : "/data/local/tmp/");#' xkb/ddxLoad.c || true
 export CFLAGS="$CFLAGS -DFNDELAY=O_NDELAY -Wno-int-to-pointer-cast -Wno-implicit-function-declaration"
+# bionic tidak punya libpthread/librt terpisah (fungsinya sudah di libc), tapi os/meson.build memanggil
+# cc.find_library('pthread') -> "ERROR: C shared or static library 'pthread' not found". Sediakan stub .a kosong.
+echo 'int ludashi_stub_dummy;' > "$W/stub.c"
+$CC -c -fPIC "$W/stub.c" -o "$W/stub.o"
+for l in pthread rt; do [ -f "$PFX/lib/lib$l.a" ] || llvm-ar rcs "$PFX/lib/lib$l.a" "$W/stub.o"; done
 export PKG_CONFIG_PATH=$PFX/lib/pkgconfig
 env -u PKG_CONFIG_LIBDIR -u PKG_CONFIG_PATH meson setup b . --cross-file "$W/cross.txt" --prefix "$PFX" --libdir lib \
   -Dmitshm=false -Dxres=false -Dxv=false -Dsecure-rpc=false -Dscreensaver=false -Dxdmcp=false -Dglx=false \

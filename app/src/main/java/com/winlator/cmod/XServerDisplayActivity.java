@@ -3173,7 +3173,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
         String base = container != null ? container.getExtra("waylandXwayland", "") : "";
         String opt = shortcut != null ? shortcut.getExtra("waylandXwayland", base) : base;
         if ("1".equals(opt)) return false;
-        return com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path);
+        if (!com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path)) return false;
+        // winewayland.so ada tetapi bisa gagal dimuat (pustaka NEEDED hilang) -> Wine tanpa driver display -> crash.
+        // Dalam kasus itu jangan pakai jalur native; pakai Xwayland supaya Wine tetap punya driver.
+        java.util.List<String> missing = waylandMissingLibs();
+        return missing == null || missing.isEmpty();
+    }
+
+    private java.util.List<String> waylandMissingLibs() {
+        if (wineInfo == null || imageFs == null) return null;
+        return com.winlator.cmod.xenvironment.components.WaylandComponent.findMissingWaylandLibs(wineInfo.path, imageFs.getRootDir());
     }
 
     private void applyWineGraphicsDriver() {
@@ -3189,6 +3198,16 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
         }
         Log.d("XServerDisplayActivity", "Wine graphics driver: " + (nativeWayland ? "wayland (native)" : "default (x11/Xwayland)"));
+        if (isWaylandEnabled() && !nativeWayland && wineInfo != null
+                && com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path)) {
+            final java.util.List<String> missing = waylandMissingLibs();
+            if (missing != null && !missing.isEmpty()) {
+                Log.e("XServerDisplayActivity", "winewayland.so tidak bisa dimuat, pustaka hilang: " + missing + " -> pakai Xwayland");
+                runOnUiThread(() -> android.widget.Toast.makeText(this,
+                        "winewayland.drv tidak bisa dimuat (pustaka hilang: " + missing.get(0) + "). Memakai Xwayland. Bangun ulang Proton agar pustaka ikut dibundel.",
+                        android.widget.Toast.LENGTH_LONG).show());
+            }
+        }
         if (isWaylandEnabled() && !nativeWayland && !(wineInfo != null && com.winlator.cmod.xenvironment.components.WaylandComponent.wineHasWaylandDriver(wineInfo.path))) {
             Log.w("XServerDisplayActivity", "Wine ini tidak punya winewayland.so: Vulkan/DXVK lewat Xwayland tidak punya jalur present (tanpa DRI3/MIT-SHM)");
             runOnUiThread(() -> android.widget.Toast.makeText(this,

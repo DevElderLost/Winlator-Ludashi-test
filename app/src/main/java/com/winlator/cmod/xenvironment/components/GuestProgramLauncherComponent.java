@@ -346,7 +346,15 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         execEnvVars.put("USER", ImageFs.USER);
         execEnvVars.put("TMPDIR", rootDir.getPath() + "/usr/tmp");
         execEnvVars.put("XDG_DATA_DIRS", rootDir.getPath() + "/usr/share");
-        execEnvVars.put("LD_LIBRARY_PATH", rootDir.getPath() + "/usr/lib" + ":" + "/system/lib64");
+        // Pustaka yang dibundel di dalam paket Proton (libxkbcommon/libwayland untuk winewayland.so) ada di <wine>/lib.
+        // Tanpa jalur ini dlopen winewayland.so gagal ("cannot find libxkbcommon.so") -> Wine tanpa driver display -> crash.
+        // Ditaruh PALING AKHIR supaya tidak menimpa pustaka imagefs yang sudah ada.
+        String ldLibraryPath = rootDir.getPath() + "/usr/lib" + ":" + "/system/lib64";
+        if (wineInfo != null && wineInfo.path != null && !wineInfo.path.isEmpty()) {
+            for (String wineLibDir : WaylandComponent.wineLibDirs(wineInfo.path))
+                if (new File(wineLibDir).isDirectory()) ldLibraryPath += ":" + wineLibDir;
+        }
+        execEnvVars.put("LD_LIBRARY_PATH", ldLibraryPath);
         execEnvVars.put("XDG_CONFIG_DIRS", rootDir.getPath() + "/usr/etc/xdg");
         execEnvVars.put("GST_PLUGIN_PATH", rootDir.getPath() + "/usr/lib/gstreamer-1.0");
         execEnvVars.put("FONTCONFIG_PATH", rootDir.getPath() + "/usr/etc/fonts");

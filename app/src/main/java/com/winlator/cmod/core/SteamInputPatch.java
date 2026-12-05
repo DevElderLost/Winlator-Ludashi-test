@@ -3,7 +3,12 @@ package com.winlator.cmod.core;
 import android.content.Context;
 import android.util.Log;
 
+import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -68,6 +73,10 @@ public abstract class SteamInputPatch {
                 return false;
             }
             File libWine = new File(baseDir, libRel + "/wine");
+            if (!isCompatible(tmp, libWine)) {
+                Log.w(TAG, assetName + " dilewati: hidclass.sys di patch memakai impor win32u yang tidak diekspor win32u Proton ini (" + versionLabel + ")");
+                return false;
+            }
             int count = merge(tmp, baseDir, libRel, libWine, 0);
             if (count <= 0) {
                 Log.e(TAG, "Isi " + assetName + " tidak cocok dengan tata letak Proton di " + baseDir);
@@ -83,6 +92,66 @@ public abstract class SteamInputPatch {
         finally {
             FileUtils.delete(tmp);
         }
+    }
+
+    /** Impor win32u yang dipakai hidclass.sys berbeda antar versi Wine (Wine 9: __wine_send_input, Wine 10+: NtUserSendHardwareInput). */
+    private static final String[] WIN32U_TOKENS = { "__wine_send_input", "NtUserSendHardwareInput" };
+
+    /**
+     * Patch hanya aman bila win32u.dll di Proton tujuan mengekspor semua fungsi yang diimpor hidclass.sys milik patch.
+     * Nama paket "proton-9.0-arm64ec" memilih proton-9.tar.zst walau isinya bisa saja build Wine yang lebih baru; patch yang
+     * tidak cocok membuat winedevice berhenti dengan "unimplemented function win32u.dll.__wine_send_input". Bila tidak bisa
+     * dinilai (berkas tidak ditemukan), patch tetap dipasang seperti sebelumnya.
+     */
+    private static boolean isCompatible(File payload, File libWine) {
+        File hid = findFile(payload, "hidclass.sys", "aarch64-windows");
+        File win32u = new File(libWine, "aarch64-windows/win32u.dll");
+        if (hid == null || !win32u.isFile()) return true;
+        byte[] hidBytes = readAll(hid);
+        byte[] baseBytes = readAll(win32u);
+        if (hidBytes == null || baseBytes == null) return true;
+        for (String token : WIN32U_TOKENS) {
+            byte[] needle = token.getBytes(StandardCharsets.US_ASCII);
+            if (indexOf(hidBytes, needle) >= 0 && indexOf(baseBytes, needle) < 0) return false;
+        }
+        return true;
+    }
+
+    private static File findFile(File dir, String name, String parentName) {
+        File[] children = dir.listFiles();
+        if (children == null) return null;
+        for (File child : children) {
+            if (child.isDirectory()) {
+                File found = findFile(child, name, parentName);
+                if (found != null) return found;
+            }
+            else if (child.getName().equals(name) && dir.getName().equals(parentName)) return child;
+        }
+        return null;
+    }
+
+    private static byte[] readAll(File file) {
+        try (InputStream in = new FileInputStream(file)) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream((int)Math.min(Math.max(file.length(), 1024), 64L << 20));
+            byte[] buffer = new byte[64 * 1024];
+            int read;
+            while ((read = in.read(buffer)) != -1) out.write(buffer, 0, read);
+            return out.toByteArray();
+        }
+        catch (IOException e) {
+            Log.w(TAG, "Gagal membaca " + file, e);
+            return null;
+        }
+    }
+
+    private static int indexOf(byte[] haystack, byte[] needle) {
+        outer:
+        for (int i = 0; i + needle.length <= haystack.length; i++) {
+            if (haystack[i] != needle[0]) continue;
+            for (int j = 1; j < needle.length; j++) if (haystack[i + j] != needle[j]) continue outer;
+            return i;
+        }
+        return -1;
     }
 
     private static boolean isArchDir(File file) {

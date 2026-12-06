@@ -3759,7 +3759,7 @@ static void pointer_unfocus(void) {
 static void drag_begin(struct surface *s, int resizing, uint32_t edges) {
     /* Only for the window the button went down on, and not under a lock or confine. */
     if (g_desktop || g_active_constraint || g_drag.s || !g_grab || g_grab != s || !s->mapped ||
-        s->role != ROLE_TOPLEVEL || s->fullscreen)
+        s->role != ROLE_TOPLEVEL || s->fullscreen || surface_is_taskbar(s))
         return;
     surface_size(s, &g_drag.w, &g_drag.h);
     g_drag.s = s;
@@ -3787,10 +3787,23 @@ static void drag_update(void) {
     if (!g_drag.resizing) {
         const int keep = 48;               /* the title bar stays reachable */
         int nx = g_drag.x + (int)dx, ny = g_drag.y + (int)dy;
-        if (nx > W - keep) nx = W - keep;
-        if (nx < keep - g_drag.w) nx = keep - g_drag.w;
-        if (ny > H - keep) ny = H - keep;
-        if (ny < 0) ny = 0;
+        if (g_output_w > 0 && wine_shell_connected()) {
+            /* Wine's screen is the size Winlator set: a window stays inside it (above the taskbar), it can't
+             * be dragged out of the picture where Wine can't reach it. A window larger than the screen can
+             * still slide until its far edge lines up. */
+            int WH = H - taskbar_height();
+            int minx = g_drag.w < W ? 0 : W - g_drag.w, maxx = g_drag.w < W ? W - g_drag.w : 0;
+            int miny = g_drag.h < WH ? 0 : WH - g_drag.h, maxy = g_drag.h < WH ? WH - g_drag.h : 0;
+            if (nx > maxx) nx = maxx;
+            if (nx < minx) nx = minx;
+            if (ny > maxy) ny = maxy;
+            if (ny < miny) ny = miny;
+        } else {
+            if (nx > W - keep) nx = W - keep;
+            if (nx < keep - g_drag.w) nx = keep - g_drag.w;
+            if (ny > H - keep) ny = H - keep;
+            if (ny < 0) ny = 0;
+        }
         if (nx != s->x || ny != s->y) {
             s->x = nx;
             s->y = ny;
@@ -3808,6 +3821,14 @@ static void drag_update(void) {
     if (nh < minh) nh = minh;
     if (s->max_w > 0 && nw > s->max_w) nw = s->max_w;
     if (s->max_h > 0 && nh > s->max_h) nh = s->max_h;
+    if (g_output_w > 0 && wine_shell_connected()) {
+        /* Keep the dragged edge inside Wine's screen too (never below the minimum size). */
+        int WH = H - taskbar_height(), lim;
+        if (g_drag.edges & 8) { lim = W - g_drag.x;  if (nw > lim && lim >= minw) nw = lim; }
+        if (g_drag.edges & 4) { lim = g_drag.x + g_drag.w; if (nw > lim && lim >= minw) nw = lim; }
+        if (g_drag.edges & 2) { lim = WH - g_drag.y; if (nh > lim && lim >= minh) nh = lim; }
+        if (g_drag.edges & 1) { lim = g_drag.y + g_drag.h; if (nh > lim && lim >= minh) nh = lim; }
+    }
     /* The edge opposite the one dragged stays where it was. */
     s->x = g_drag.x + ((g_drag.edges & 4) ? g_drag.w - nw : 0);
     s->y = g_drag.y + ((g_drag.edges & 1) ? g_drag.h - nh : 0);

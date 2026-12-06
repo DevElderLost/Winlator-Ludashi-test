@@ -714,6 +714,8 @@ static void apply_zorder(void) {
 }
 
 static void layout_toplevels(void);
+static int surface_is_taskbar(const struct surface *s);
+static void stack_taskbar(void);
 
 static void map_toplevel(struct surface *s) {
     int w, h;
@@ -732,13 +734,15 @@ static void map_toplevel(struct surface *s) {
         char name[160];
         describe(s, name, sizeof(name));
         droiddeck_log("window", "placed %s at %d,%d (%s)", name, s->x, s->y,
-                   s->tl_parent && s->tl_parent->mapped ? "centered on its parent window" : "centered on the screen");
+                   surface_is_taskbar(s) ? "taskbar docked at the bottom of the screen"
+                   : s->tl_parent && s->tl_parent->mapped ? "centered on its parent window" : "centered on the screen");
     }
     /* Without a Wine desktop the clients are whole programs (the Linux desktop, a gamescope a
      * program on it started over it): a window that opens on top takes the keys too, as it would
      * on any desktop, rather than the one clicked last that is now underneath it. */
     if (!g_desktop && !s->xdg_popup) g_key_target = s;  /* a menu keeps the keys with its window */
     apply_zorder();
+    stack_taskbar();
 }
 
 static void unmap_toplevel(struct surface *s) {
@@ -2177,7 +2181,73 @@ static void add_tree(struct draw_list *dl, struct surface *s, int ox, int oy, in
         if (!c->below_parent) add_tree(dl, c, ox + c->sub_x, oy + c->sub_y, depth + 1);
 }
 
-/* Scene size: the desktop's, or without one the largest window's (a single
+/* Wine's shell (explorer.exe) is connected: this is a Winlator session, where Wine's screen is the
+ * output (wl_output / xdg_output say so) and the windows are Wine windows. */
+static int wine_shell_connected(void) {
+    for (struct client_info *ci = g_clients; ci; ci = ci->next)
+        if (!strcmp(ci->name, "explorer.exe")) return 1;
+    return 0;
+}
+
+/* Wine's taskbar (the "start" bar). winewayland has no desktop protocol here (g_desktop is NULL), so the
+ * compositor never learns where Wine put it (bottom of the screen) and used to center it like any other
+ * window, i.e. under the first program window, which made the taskbar and the start button vanish.
+ * It is explorer.exe's own toplevel, about as wide as the screen and a few dozen pixels tall. */
+static int surface_is_taskbar(const struct surface *s) {
+    int w, h, ow;
+    if (g_desktop || !s->mapped || s->xdg_popup || s->fullscreen || s->tl_parent) return 0;
+    if (strcmp(client_name(wl_resource_get_client(s->resource)), "explorer.exe")) return 0;
+    surface_size(s, &w, &h);
+    ow = g_output_w > 0 ? g_output_w : g_scene_w;
+    return h > 0 && h <= 80 && ow > 0 && (long long)w * 10 >= (long long)ow * 9;
+}
+
+/* Height of the taskbar when there is one (the strip programs should not be centered under). */
+static int taskbar_height(void) {
+    struct surface *s;
+    wl_list_for_each(s, &g_toplevels, toplevel_link) {
+        if (surface_is_taskbar(s)) {
+            int w, h;
+            surface_size(s, &w, &h);
+            return h;
+        }
+    }
+    return 0;
+}
+
+static void scene_size(int *w, int *h);
+
+/* Keep the taskbar above every window and dialog (Wine's taskbar is topmost), but below the menus (the
+ * start menu is a popup of it) and below a window that fills the whole screen (a game): clicking a window
+ * used to raise it over the taskbar. Cheap, and called after every change of the stacking order. */
+static void stack_taskbar(void) {
+    struct surface *s, *t = NULL, *top = NULL;
+    struct wl_list *pos;
+    int W, H, w, h;
+    if (g_desktop) return;
+    wl_list_for_each(s, &g_toplevels, toplevel_link)
+        if (surface_is_taskbar(s)) { t = s; break; }
+    if (!t) return;
+    wl_list_for_each_reverse(s, &g_toplevels, toplevel_link)
+        if (s != t && s->mapped && !s->xdg_popup) { top = s; break; }
+    if (top) {
+        scene_size(&W, &H);
+        surface_size(top, &w, &h);
+        if (top->fullscreen || (w >= W && h >= H)) return; /* a game on the whole screen covers it */
+    }
+    pos = g_toplevels.prev;
+    while (pos != &g_toplevels) {
+        struct surface *p = wl_container_of(pos, p, toplevel_link);
+        if (!p->xdg_popup) break;
+        pos = pos->prev;
+    }
+    if (pos == &t->toplevel_link) return;
+    wl_list_remove(&t->toplevel_link);
+    wl_list_insert(pos, &t->toplevel_link);
+}
+
+/* Scene size: the desktop's. Without one: in a Wine session the output's (Wine's screen), so the picture
+ * stays at 1:1 whichever program window opens or closes; otherwise the largest window's (a single
  * fullscreen game then fills the screen exactly as before). */
 static void scene_size(int *w, int *h) {
     struct surface *s;
@@ -2195,6 +2265,15 @@ static void scene_size(int *w, int *h) {
         int sw, sh;
         surface_size(s, &sw, &sh);
         if ((long long)sw * sh > best) { best = (long long)sw * sh; *w = sw; *h = sh; }
+    }
+    if (g_output_w > 0 && g_output_h > 0 && wine_shell_connected()) {
+        /* Wine laid its screen out at the output's size: showing the largest window instead scaled the whole
+         * screen to it (a 1024x576 file manager came out 1.25x too big, the taskbar was pushed off the
+         * picture) and rescaled it every time a bigger or smaller window came and went, which flickered.
+         * A window larger than the screen (a game asking for more than Wine's mode) still grows the scene. */
+        if (*w < g_output_w) *w = g_output_w;
+        if (*h < g_output_h) *h = g_output_h;
+        return;
     }
     if (*w <= 0 || *h <= 0) {
         /* No window for a moment (a program unmaps one window and maps the next, e.g. a file dialog
@@ -2215,15 +2294,21 @@ static void layout_toplevels(void) {
     int W, H;
     if (g_desktop) return;
     scene_size(&W, &H);
+    const int tb_h = taskbar_height(); /* programs are centered above the taskbar, like Wine's work area */
     for (int pass = 0; pass < 2; pass++) { /* a dialog listed before its parent is settled on the second pass */
         wl_list_for_each(s, &g_toplevels, toplevel_link) {
-            int w, h, x, y;
+            int w, h, x, y, WH = H - tb_h;
             if (s->xdg_popup || s->hwnd || s->fullscreen) continue;
             if (s->placed && !s->auto_pos) continue;
             surface_size(s, &w, &h);
+            if (WH < h) WH = H; /* taller than the work area: the whole screen, as before */
             x = (W - w) / 2;
-            y = (H - h) / 2;
-            if (s->tl_parent && s->tl_parent != s && s->tl_parent->mapped) {
+            y = (WH - h) / 2;
+            if (surface_is_taskbar(s)) {
+                x = (W - w) / 2;
+                y = H - h; /* docked at the bottom, where Wine drew it */
+                WH = H;
+            } else if (s->tl_parent && s->tl_parent != s && s->tl_parent->mapped) {
                 const struct surface *p = s->tl_parent;
                 int pw, ph;
                 surface_size(p, &pw, &ph);
@@ -2231,7 +2316,7 @@ static void layout_toplevels(void) {
                 y = (p->placed ? p->y : 0) + (ph - h) / 2;
             }
             if (x + w > W) x = W - w;
-            if (y + h > H) y = H - h;
+            if (y + h > WH) y = WH - h;
             if (x < 0) x = 0;
             if (y < 0) y = 0;
             s->x = x;
@@ -2756,6 +2841,7 @@ static void render_scene(void) {
     wl_list_for_each(s, &g_surfaces, link) s->drawn = 0;
     scene_size(&w, &h);
     layout_toplevels();
+    stack_taskbar();
     if (w != g_scene_w || h != g_scene_h) {
         if (g_desktop) droiddeck_log("desktop", "size %dx%d", w, h);
         else droiddeck_log("desktop", "no desktop: showing %dx%d (largest window)", w, h);
@@ -3204,6 +3290,7 @@ static void raise_toplevel(struct surface *s, int depth) {
     wl_list_for_each(o, &g_toplevels, toplevel_link)
         if (o != s && o->tl_parent == s && n < 16) kids[n++] = o;
     for (int i = 0; i < n; i++) raise_toplevel(kids[i], depth + 1);
+    if (depth == 0) stack_taskbar(); /* the raised window and its dialogs stay under the taskbar */
 }
 
 /* What the pointer or a finger is over without a Wine desktop: top and overlay layer surfaces, then

@@ -54,6 +54,14 @@ public abstract class SteamInputPatch {
         if (baseDir == null || !baseDir.isDirectory()) return false;
         if (libRel == null || libRel.trim().isEmpty()) libRel = "lib";
 
+        // Proton dengan winewayland dibangun dari tree-nya sendiri (proton-wayland-test: winebus UDEV, setupapi dan hidclass
+        // dipatch di source). Overlay biner dari winebus-test dibuild dari source lain, sehingga hidclass.sys/winebus.so
+        // bisa tidak cocok dan membuat error/crash di Wayland: jangan ditimpa.
+        if (hasInTreeInputStack(baseDir, libRel)) {
+            Log.i(TAG, assetName + " dilewati: " + versionLabel + " punya winewayland (winebus/hidclass/setupapi dari tree yang sama)");
+            return false;
+        }
+
         try {
             String[] available = context.getAssets().list(ASSET_DIR);
             if (available == null || !Arrays.asList(available).contains(assetName)) {
@@ -92,6 +100,13 @@ public abstract class SteamInputPatch {
         finally {
             FileUtils.delete(tmp);
         }
+    }
+
+    /** true bila paket Proton ini membawa winewayland.so (build proton-wayland-test, input sudah ada di tree yang sama). */
+    private static boolean hasInTreeInputStack(File baseDir, String libRel) {
+        for (String arch : new String[] { "aarch64-unix", "x86_64-unix" })
+            if (new File(baseDir, libRel + "/wine/" + arch + "/winewayland.so").isFile()) return true;
+        return false;
     }
 
     /** Impor win32u yang dipakai hidclass.sys berbeda antar versi Wine (Wine 9: __wine_send_input, Wine 10+: NtUserSendHardwareInput). */

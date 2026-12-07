@@ -563,12 +563,23 @@ static int g_cursor_w, g_cursor_h;           /* 0 = nothing to draw */
 static int g_cursor_hidden = 1;              /* the client asked for no pointer */
 static int g_cursor_serial;                  /* bumped on every change; the app polls it */
 static int g_cursor_decided;                 /* the client has said show or hide at least once */
+static int g_cursor_default;                 /* no client owns the pointer image now: the app draws its own arrow */
 
 /* The last image again, after a hide: the same surface set as the pointer once more with nothing
  * newly committed to it (wlroots re-sets its cursor surface each time the pointer enters). */
 static void cursor_publish_shown(void) {
     pthread_mutex_lock(&g_cursor_lock);
-    if (g_cursor_w > 0) { g_cursor_hidden = 0; g_cursor_serial++; }  /* serial: the hotspot may be new */
+    if (g_cursor_w > 0) { g_cursor_hidden = 0; g_cursor_default = 0; g_cursor_serial++; }  /* serial: the hotspot may be new */
+    pthread_mutex_unlock(&g_cursor_lock);
+}
+
+/* Nobody owns the pointer image: the pointer left every window (empty desktop), or it just entered a window
+ * whose client has not said what it wants yet. The app then draws its own arrow (snapshot serial 0) instead of
+ * the last image another window set: a resize arrow from the bottom border of a window used to stay on
+ * screen over the empty desktop and the taskbar. Compositor thread. */
+static void cursor_publish_default(void) {
+    pthread_mutex_lock(&g_cursor_lock);
+    if (!g_cursor_default) { g_cursor_default = 1; g_cursor_serial++; }
     pthread_mutex_unlock(&g_cursor_lock);
 }
 
@@ -576,7 +587,8 @@ static void cursor_publish_hidden(void) {
     pthread_mutex_lock(&g_cursor_lock);
     /* The first hide bumps the serial too: serial 0 must mean "the client has not said anything yet",
      * so the app can tell a pointer nobody asked for from one a game deliberately hid. */
-    if (!g_cursor_hidden || !g_cursor_decided) { g_cursor_hidden = 1; g_cursor_serial++; }
+    if (!g_cursor_hidden || !g_cursor_decided || g_cursor_default) { g_cursor_hidden = 1; g_cursor_serial++; }
+    g_cursor_default = 0;
     g_cursor_decided = 1;
     pthread_mutex_unlock(&g_cursor_lock);
 }
@@ -589,6 +601,7 @@ static void cursor_publish_pixels(const uint8_t *src, int w, int h, size_t strid
     g_cursor_w = w; g_cursor_h = h;
     g_cursor_hx = hx; g_cursor_hy = hy;
     g_cursor_hidden = 0;
+    g_cursor_default = 0;
     g_cursor_serial++;
     pthread_mutex_unlock(&g_cursor_lock);
 }
@@ -617,12 +630,13 @@ int droiddeck_cursor_serial(void) {
 int droiddeck_cursor_snapshot(int *out, int cap) {
     int n = 0;
     pthread_mutex_lock(&g_cursor_lock);
-    int need = 6 + (g_cursor_hidden ? 0 : g_cursor_w * g_cursor_h);
+    int need = 6 + ((g_cursor_hidden || g_cursor_default) ? 0 : g_cursor_w * g_cursor_h);
     if (cap >= need) {
-        out[0] = g_cursor_serial; out[1] = g_cursor_hidden;
+        /* serial 0 = "no client has set a pointer image": the app draws its own arrow */
+        out[0] = g_cursor_default ? 0 : g_cursor_serial; out[1] = g_cursor_default ? 0 : g_cursor_hidden;
         out[2] = g_cursor_w; out[3] = g_cursor_h;
         out[4] = g_cursor_hx; out[5] = g_cursor_hy;
-        if (!g_cursor_hidden)
+        if (!g_cursor_hidden && !g_cursor_default)
             memcpy(out + 6, g_cursor_px, (size_t)g_cursor_w * g_cursor_h * 4);
         n = need;
     }
@@ -2825,6 +2839,110 @@ static void hdr_count_copied(const struct draw_list *dl, const char *reason) {
     }
 }
 
+/* ---- the Wine desktop's wallpaper
+ * In the Wayland session explorer's desktop window never gets a surface (winewayland does not manage the
+ * desktop window and nothing calls banner_desktop_v1.set_desktop), so whatever Wine paints on it - the wallpaper
+ * Winlator sets - is never shown and the area behind the windows was plain black. The app writes the very same
+ * picture to <imagefs>/home/xuser/.cache/wallpaper.bmp (a 32-bit BMP, or a 1x1 one for a plain colour): it is
+ * drawn here, under every window, until a real desktop surface exists. */
+static struct vkp_image *g_wp_img;
+static time_t g_wp_mtime;
+static int64_t g_wp_next_check_ns;
+
+static void wallpaper_path(char *out, size_t n) {
+    const char *env = getenv("DROIDDECK_WALLPAPER");
+    const char *rt = getenv("XDG_RUNTIME_DIR");
+    out[0] = 0;
+    if (env && *env) { snprintf(out, n, "%s", env); return; }
+    if (rt && *rt) snprintf(out, n, "%s/../../home/xuser/.cache/wallpaper.bmp", rt); /* <imagefs>/usr/tmp */
+}
+
+static uint32_t le32(const uint8_t *p) { return p[0] | (p[1] << 8) | (p[2] << 16) | ((uint32_t)p[3] << 24); }
+
+/* A BMP (24 or 32 bits, uncompressed, bottom-up or top-down) as an image the scene can draw. */
+static struct vkp_image *wallpaper_load(const char *path) {
+    FILE *f = fopen(path, "rb");
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END);
+    long len = ftell(f);
+    fseek(f, 0, SEEK_SET);
+    if (len < 54 || len > (64L << 20)) { fclose(f); return NULL; }
+    uint8_t *buf = malloc((size_t)len);
+    if (!buf || fread(buf, 1, (size_t)len, f) != (size_t)len) { free(buf); fclose(f); return NULL; }
+    fclose(f);
+
+    struct vkp_image *img = NULL;
+    uint32_t off = le32(buf + 10), hdr = le32(buf + 14);
+    int32_t w = (int32_t)le32(buf + 18), h = (int32_t)le32(buf + 22);
+    int bpp = buf[28] | (buf[29] << 8);
+    uint32_t comp = le32(buf + 30);
+    int top_down = h < 0;
+    if (top_down) h = -h;
+    if (buf[0] != 'B' || buf[1] != 'M' || hdr < 40 || w <= 0 || h <= 0 || w > 8192 || h > 8192 ||
+        (bpp != 24 && bpp != 32) || (comp != 0 && comp != 3)) goto out;
+    size_t row = ((size_t)w * (bpp / 8) + 3) & ~(size_t)3;
+    if ((size_t)off + row * (size_t)h > (size_t)len) goto out;
+    uint32_t *px = malloc((size_t)w * h * 4);
+    if (!px) goto out;
+    for (int y = 0; y < h; y++) {
+        const uint8_t *src = buf + off + row * (size_t)(top_down ? y : h - 1 - y);
+        uint32_t *dst = px + (size_t)y * w;
+        for (int x = 0; x < w; x++, src += bpp / 8)
+            dst[x] = 0xFF000000u | ((uint32_t)src[2] << 16) | ((uint32_t)src[1] << 8) | src[0]; /* B8G8R8A8 */
+    }
+    img = vkp_image_create_shm(w, h);
+    if (img) vkp_image_upload_shm(img, px, w * 4);
+    free(px);
+out:
+    free(buf);
+    return img;
+}
+
+/* The wallpaper image, loaded on first use and again when the file changes (checked every 2 s). */
+static struct vkp_image *wallpaper_current(void) {
+    const int64_t now = now_ns();
+    char path[512];
+    struct stat st;
+    if (now < g_wp_next_check_ns) return g_wp_img;
+    g_wp_next_check_ns = now + 2000000000LL;
+    if (vkp_ready() != 0) { g_wp_next_check_ns = 0; return g_wp_img; }
+    wallpaper_path(path, sizeof(path));
+    if (!path[0] || stat(path, &st) != 0) return g_wp_img;
+    if (g_wp_img && st.st_mtime == g_wp_mtime) return g_wp_img;
+    struct vkp_image *img = wallpaper_load(path);
+    g_wp_mtime = st.st_mtime;
+    if (img) {
+        if (g_wp_img) vkp_image_destroy(g_wp_img);
+        g_wp_img = img;
+        droiddeck_log("desktop", "wallpaper %dx%d from %s", vkp_image_width(img), vkp_image_height(img), path);
+    } else {
+        droiddeck_log("desktop", "wallpaper %s could not be read: the area behind the windows stays black", path);
+    }
+    return g_wp_img;
+}
+
+/* Under every draw of the scene, stretched over it - unless a window already covers the whole scene (a game),
+ * which keeps its own paths (zero-copy layer, effects) exactly as they were. */
+static void scene_add_wallpaper(struct draw_list *dl, int w, int h) {
+    struct vkp_image *wp;
+    if (g_desktop || g_hide_shell || w <= 0 || h <= 0 || !wine_shell_connected()) return;
+    if (!(wp = wallpaper_current())) return;
+    for (int i = 0; i < dl->n; i++) {
+        const struct vkp_draw *d = &dl->d[i];
+        if (!d->blend && d->dx <= 0 && d->dy <= 0 && d->dx + d->dw >= w && d->dy + d->dh >= h) return;
+    }
+    if (dl->n == dl->cap) {
+        int cap = dl->cap ? dl->cap * 2 : 32;
+        struct vkp_draw *d = realloc(dl->d, (size_t)cap * sizeof(*d));
+        if (!d) return;
+        dl->d = d;
+        dl->cap = cap;
+    }
+    memmove(dl->d + 1, dl->d, (size_t)dl->n * sizeof(*dl->d));
+    dl->d[0] = (struct vkp_draw){wp, 0, 0, (float)vkp_image_width(wp), (float)vkp_image_height(wp), 0, 0, w, h, 0};
+    dl->n++;
+}
+
 /* How long an empty scene keeps the previous picture on screen (see render_scene). */
 #define BLANK_SCENE_GRACE_NS 300000000LL
 
@@ -2877,6 +2995,8 @@ static void render_scene(void) {
             return;
         }
     }
+
+    scene_add_wallpaper(&dl, w, h);
 
     int rendered = 0;
     /* Soft Stretch memakai compositor pass seperti efek layar: layer zero-copy tidak bisa melebarkan non-linear. */
@@ -3145,7 +3265,10 @@ static void pointer_set_cursor(struct wl_client *c, struct wl_resource *r, uint3
         if (g_cursor_surface && wl_resource_get_client(g_cursor_surface->resource) == c)
             g_cursor_surface->role = ROLE_NONE;
         g_cursor_surface = NULL;
-        cursor_publish_hidden();
+        /* Wine's shell (taskbar, start menu) is never a game that wants no pointer: its thread has a NULL cursor
+         * until it sets one, and hiding it made the pointer vanish over the start button. Show the arrow. */
+        if (!strcmp(client_name(c), "explorer.exe")) cursor_publish_default();
+        else cursor_publish_hidden();
         return;
     }
     struct surface *s = wl_resource_get_user_data(surface);
@@ -3319,7 +3442,14 @@ static void pointer_focus(struct wl_resource *target, wl_fixed_t fx, wl_fixed_t 
         wl_pointer_send_enter(sp->ptr, wl_display_next_serial(g_display), target, fx, fy);
         entered = 1;
     }
-    if (entered) constraints_focus_entered(target, client);
+    if (entered) {
+        /* A new window under the pointer: the previous window's image (a resize arrow, an I-beam, a hidden
+         * pointer) must not follow it. The client sets its own right after the enter; until then the app's
+         * arrow is shown. */
+        g_cursor_surface = NULL;
+        cursor_publish_default();
+        constraints_focus_entered(target, client);
+    }
 }
 
 static void keyboard_focus(struct wl_resource *target) {
@@ -3754,6 +3884,10 @@ static void pointer_unfocus(void) {
             wl_pointer_send_frame(g_ptrs[i].ptr);
         g_ptrs[i].focus = NULL;
     }
+    /* Nobody owns the pointer image now: the app's arrow, not the image of the window the pointer left
+     * (the resize arrow of a window's bottom border stayed over the empty desktop and the taskbar). */
+    g_cursor_surface = NULL;
+    cursor_publish_default();
 }
 
 static void drag_begin(struct surface *s, int resizing, uint32_t edges) {
@@ -3945,7 +4079,12 @@ static void pointer_input(double x, double y, int relative, uint32_t button, int
             if (button && !pressed) g_grab = NULL;
         }
     }
-    if (!target) return;
+    if (!target) {
+        /* Over empty desktop (no window there, no Wine desktop surface): the window the pointer came from must
+         * be told it left, or it keeps the pointer and its cursor image (a resize arrow) indefinitely. */
+        if (!g_desktop && !k) { pointer_unfocus(); wl_display_flush_clients(g_display); }
+        return;
+    }
 
     struct wl_client *client = wl_resource_get_client(target->resource);
     struct seat_pointer *sp;

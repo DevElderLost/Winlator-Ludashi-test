@@ -46,6 +46,7 @@ public abstract class WineThemeManager {
         String background = Color.red(themeInfo.backgroundColor)+" "+Color.green(themeInfo.backgroundColor)+" "+Color.blue(themeInfo.backgroundColor);
 
         if (themeInfo.backgroundType == BackgroundType.IMAGE) createWallpaperBMPFile(context, screenInfo);
+        else createSolidBackgroundBMPFile(context, themeInfo.backgroundColor);
 
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
             if (themeInfo.backgroundType == BackgroundType.IMAGE) {
@@ -125,6 +126,21 @@ public abstract class WineThemeManager {
                 registryEditor.setStringValue("Control Panel\\Colors", "WindowText", "255 255 255");
             }
         }
+    }
+
+    /**
+     * Mode Wayland native: jendela desktop explorer tidak punya surface, jadi kompositor menggambar sendiri
+     * latar di belakang jendela dari file yang sama dengan wallpaper Wine. Untuk latar warna polos (registry
+     * Wallpaper dihapus, file ini tidak dipakai Wine) ditulis BMP 1x1 berwarna itu supaya kompositor tidak
+     * menampilkan wallpaper lama atau layar hitam.
+     */
+    private static void createSolidBackgroundBMPFile(Context context, int color) {
+        Bitmap bitmap = Bitmap.createBitmap(1, 1, Bitmap.Config.ARGB_8888);
+        bitmap.setPixel(0, 0, Color.rgb(Color.red(color), Color.green(color), Color.blue(color)));
+        File cacheDir = new File(ImageFs.find(context).getRootDir(), ImageFs.CACHE_PATH);
+        if (!cacheDir.isDirectory()) cacheDir.mkdirs();
+        MSBitmap.create(bitmap, new File(cacheDir, "wallpaper.bmp"));
+        bitmap.recycle();
     }
 
     private static void createWallpaperBMPFile(Context context, ScreenInfo screenInfo) {

@@ -1223,6 +1223,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 envVars.put("WAYLAND_DISPLAY", "wayland-0");
                 envVars.put("XDG_RUNTIME_DIR", imageFs.getTmpDir().getPath());
                 envVars.put("DISPLAY", "");
+                envVars.put("XKB_CONFIG_ROOT", ensureXkbRegistry(imageFs.getRootDir()));
             } else {
                 // Xwayland: DRI3/Present terdaftar tetapi present Vulkan via jalur DRI3 macet (0 GPU frames from games).
                 // Paksa WSI X11 milik wrapper ke jalur software (xcb_put_image, tanpa MIT-SHM/DRI3). Lebih lambat,
@@ -3168,6 +3169,33 @@ public class XServerDisplayActivity extends AppCompatActivity {
      * lewat WSI X11 membuat swapchain lalu macet (kompositor: "0 GPU frames from games"). Bila Wine punya
      * winewayland.drv, pakai jalur Wayland native; extra "waylandXwayland"=1 (container/shortcut) memaksa Xwayland.
      */
+    /**
+     * winewayland (wayland_keyboard_init) membaca registri layout xkb (rules/evdev.xml) lewat libxkbregistry. libxkbcommon
+     * paket Proton memakai prefix Termux (/data/data/com.termux/files/usr/share/X11/xkb) yang tidak ada di perangkat, sehingga
+     * "Failed to parse default Xkb ruleset" dan fungsi itu return SEBELUM wl_keyboard_add_listener: Wine tidak pernah menerima
+     * satu pun tombol (virtual control/keyboard fisik mati, hanya pointer yang jalan). XKB_CONFIG_ROOT mengarahkannya ke data
+     * xkb imagefs bila ada, kalau tidak ke registri minimal dari assets (hanya dipakai Wine untuk memetakan nama layout;
+     * keymap yang dipakai tetap keymap.xkb dari kompositor).
+     */
+    private String ensureXkbRegistry(File rootDir) {
+        File system = new File(rootDir, "usr/share/X11/xkb");
+        if (new File(system, "rules/evdev.xml").isFile()) return system.getPath();
+        File stub = new File(rootDir, "usr/share/xkb-registry");
+        File rules = new File(stub, "rules/evdev.xml");
+        if (!rules.isFile()) {
+            rules.getParentFile().mkdirs();
+            try (InputStream in = getAssets().open("wayland/xkb-registry/rules/evdev.xml");
+                 java.io.FileOutputStream out = new java.io.FileOutputStream(rules)) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+            } catch (java.io.IOException e) {
+                Log.e("XServerDisplayActivity", "registri xkb (assets/wayland/xkb-registry) gagal dipasang", e);
+            }
+        }
+        return stub.getPath();
+    }
+
     private boolean isNativeWaylandSession() {
         if (!isWaylandEnabled() || wineInfo == null) return false;
         String base = container != null ? container.getExtra("waylandXwayland", "") : "";

@@ -73,6 +73,8 @@ public class WinHandler {
     private final DatagramPacket xinputPacket = new DatagramPacket(xinputBytes, 64);
     private final ByteBuffer xinputData = ByteBuffer.wrap(xinputBytes).order(ByteOrder.LITTLE_ENDIAN);
     private final Object xinputLock = new Object();
+    // DatagramSocket.send di thread UI/input melempar NetworkOnMainThreadException, jadi paket state dikirim dari thread ini.
+    private final java.util.concurrent.ExecutorService xinputSender = Executors.newSingleThreadExecutor();
     private final GamepadState neutralState = new GamepadState();
     private SharedPreferences preferences;
 
@@ -317,6 +319,7 @@ public class WinHandler {
 
     public void stop() {
         running = false;
+        xinputSender.shutdownNow();
         closeFakeInputWriter();
 
         if (socket != null) {
@@ -721,20 +724,28 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
         if (state == null || xinputDisabled || s == null || host == null || gamepadClients.isEmpty())
             return;
 
+        final byte[] payload;
         synchronized (xinputLock) {
             xinputData.clear();
             xinputData.put(RequestCodes.GET_GAMEPAD_STATE);
             xinputData.put((byte) 1);
             xinputData.putInt(XINPUT_UDP_GAMEPAD_ID);
             state.writeTo(xinputData);
-            xinputPacket.setAddress(host);
-            for (int port : gamepadClients) {
-                try {
-                    xinputPacket.setPort(port);
-                    s.send(xinputPacket);
-                } catch (IOException e) {
+            payload = xinputBytes.clone();
+        }
+
+        final List<Integer> ports = new ArrayList<>(gamepadClients);
+        try {
+            xinputSender.execute(() -> {
+                for (int port : ports) {
+                    try {
+                        s.send(new DatagramPacket(payload, payload.length, host, port));
+                    } catch (IOException e) {
+                    }
                 }
-            }
+            });
+        } catch (java.util.concurrent.RejectedExecutionException e) {
+            // WinHandler sudah di-stop
         }
     }
 

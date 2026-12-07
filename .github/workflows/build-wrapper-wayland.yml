@@ -1,0 +1,16 @@
+name: Build Vulkan wrapper Wayland (uji tanpa build APK)
+on:
+  workflow_dispatch:
+jobs:
+  wrapper:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build wrapper
+        run: bash extra/wrapper-wayland/build.sh "$PWD/out"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: wrapper-wayland
+          path: out/
+# build.yml sudah membangun dan memasukkan wrapper ini ke APK otomatis; workflow ini hanya untuk uji cepat.

@@ -2674,7 +2674,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
             envVars.put("MESA_VK_WSI_DEBUG", "sw");
         }
 
-        envVars.put("VK_ICD_FILENAMES", imageFs.getShareDir() + "/vulkan/icd.d/wrapper_icd.aarch64.json");
+        envVars.put("VK_ICD_FILENAMES", resolveVulkanIcd(rootDir));
 
         File graphicsRuntimeMarker = new File(rootDir,
                 "usr/lib/.winlator-graphics-runtime-c7474f7e-25b50a11-v2");
@@ -3183,6 +3183,52 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private java.util.List<String> waylandMissingLibs() {
         if (wineInfo == null || imageFs == null) return null;
         return com.winlator.cmod.xenvironment.components.WaylandComponent.findMissingWaylandLibs(wineInfo.path, imageFs.getRootDir());
+    }
+
+    /** Revisi wrapper Wayland di assets; harus sama dengan WRAPPER_SRC_REF di extra/wrapper-wayland/build.sh (7 karakter pertama). */
+    private static final String WAYLAND_WRAPPER_REV = "f970b6c";
+
+    /**
+     * ICD Vulkan untuk proses Wine. libvulkan_wrapper.so bawaan hanya punya WSI X11/Android (tanpa VK_KHR_wayland_surface),
+     * sehingga di sesi Wayland native winevulkan gagal membuat instance (VK_ERROR_EXTENSION_NOT_PRESENT, res=-7) dan
+     * setiap program Vulkan/DXVK/VKD3D langsung keluar. Sesi native memakai wrapper yang dibuild CI dari sumber
+     * (extra/wrapper-wayland/build.sh -> assets graphics_driver/wrapper-wayland.tzst, WSI X11 + Wayland) dan diekstrak ke
+     * usr/lib/wayland-wrapper, terpisah dari wrapper X11. Sesi X11/X++/Xwayland tetap memakai wrapper lama.
+     */
+    private String resolveVulkanIcd(File rootDir) {
+        final String wrapperIcd = imageFs.getShareDir() + "/vulkan/icd.d/wrapper_icd.aarch64.json";
+        if (!isNativeWaylandSession()) return wrapperIcd;
+
+        File libDir = new File(rootDir, "usr/lib/wayland-wrapper");
+        File so = new File(libDir, "libvulkan_wrapper.so");
+        File marker = new File(libDir, ".rev-" + WAYLAND_WRAPPER_REV);
+        if (!so.isFile() || !marker.isFile()) {
+            try (java.io.InputStream ignored = getAssets().open("graphics_driver/wrapper-wayland.tzst")) {
+                FileUtils.clear(libDir);
+                libDir.mkdirs();
+                TarCompressorUtils.extract(TarCompressorUtils.Type.ZSTD, this, "graphics_driver/wrapper-wayland.tzst",
+                        rootDir);
+                FileUtils.writeString(marker, WAYLAND_WRAPPER_REV);
+            } catch (java.io.IOException e) {
+                Log.e("XServerDisplayActivity", "wrapper-wayland.tzst tidak ada di assets APK ini", e);
+            }
+        }
+        if (so.isFile()) {
+            File icd = new File(imageFs.getShareDir(), "vulkan/icd.d/wrapper_wayland_icd.aarch64.json");
+            icd.getParentFile().mkdirs();
+            FileUtils.writeString(icd, "{\n    \"ICD\": {\n        \"api_version\": \"1.3.289\",\n"
+                    + "        \"library_path\": \"" + so.getPath() + "\"\n    },\n"
+                    + "    \"file_format_version\": \"1.0.0\"\n}\n");
+            Log.i("XServerDisplayActivity", "Vulkan ICD (Wayland native): " + icd.getPath());
+            return icd.getPath();
+        }
+        Log.e("XServerDisplayActivity", "Wayland native: wrapper dengan WSI Wayland tidak tersedia; wrapper X11 tidak punya "
+                + "VK_KHR_wayland_surface sehingga vkCreateInstance gagal untuk program Vulkan.");
+        runOnUiThread(() -> android.widget.Toast.makeText(this,
+                "Wayland native: wrapper Vulkan dengan WSI Wayland tidak ada di APK ini, program Vulkan/DXVK akan gagal. "
+                        + "Pakai mode X11 atau build ulang APK dari CI.",
+                android.widget.Toast.LENGTH_LONG).show());
+        return wrapperIcd;
     }
 
     private void applyWineGraphicsDriver() {

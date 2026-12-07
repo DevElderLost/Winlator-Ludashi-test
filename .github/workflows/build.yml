@@ -99,6 +99,29 @@ jobs:
           test -s app/src/main/assets/xwayland-bionic.tzst
           echo "Xwayland dimasukkan ke APK: $(du -h app/src/main/assets/xwayland-bionic.tzst | cut -f1)"
 
+      - name: Restore Wayland Vulkan wrapper cache
+        id: wlw_cache
+        uses: actions/cache@v4
+        with:
+          path: wrapper-wayland-out/wrapper-wayland.tzst
+          key: wrapper-wayland-${{ hashFiles('extra/wrapper-wayland/build.sh') }}
+
+      - name: Build Vulkan wrapper with Wayland WSI (Pipetto wrapper-25 + Wayland)
+        if: steps.wlw_cache.outputs.cache-hit != 'true'
+        timeout-minutes: 90
+        run: bash extra/wrapper-wayland/build.sh "$PWD/wrapper-wayland-out"
+
+      - name: Bundle Wayland Vulkan wrapper into APK assets
+        run: |
+          set -euo pipefail
+          if [ ! -s wrapper-wayland-out/wrapper-wayland.tzst ]; then
+            echo "::error::wrapper Wayland gagal dibuild (wrapper-wayland.tzst tidak ada); build APK dibatalkan."
+            exit 1
+          fi
+          mkdir -p app/src/main/assets/graphics_driver
+          cp wrapper-wayland-out/wrapper-wayland.tzst app/src/main/assets/graphics_driver/wrapper-wayland.tzst
+          echo "Wrapper Wayland dimasukkan ke APK: $(du -h app/src/main/assets/graphics_driver/wrapper-wayland.tzst | cut -f1)"
+
       - name: Bundle DMZ cursor theme (Wayland)
         run: |
           set -euo pipefail

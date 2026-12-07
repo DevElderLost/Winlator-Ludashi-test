@@ -64,6 +64,16 @@ public class WinHandler {
     private byte inputType = DEFAULT_INPUT_TYPE;
     private final XServerDisplayActivity activity;
     private final List<Integer> gamepadClients = new CopyOnWriteArrayList<>();
+
+    // Jalur XInput lewat UDP. xinput1_3.dll di Proton/Wine (fork GameNative, dlls/xinput1_3/main.c) tidak membaca
+    // pad evdev/winexinput: ia bind 127.0.0.1:7949, menanyakan GET_GAMEPAD ke port 7947 (soket ini), lalu menunggu
+    // GET_GAMEPAD_STATE yang didorong balik. Tanpa balasan GET_GAMEPAD, XInputGetState selalu ERROR_DEVICE_NOT_CONNECTED.
+    private static final int XINPUT_UDP_GAMEPAD_ID = 1;
+    private final byte[] xinputBytes = new byte[64];
+    private final DatagramPacket xinputPacket = new DatagramPacket(xinputBytes, 64);
+    private final ByteBuffer xinputData = ByteBuffer.wrap(xinputBytes).order(ByteOrder.LITTLE_ENDIAN);
+    private final Object xinputLock = new Object();
+    private final GamepadState neutralState = new GamepadState();
     private SharedPreferences preferences;
 
     private static final int MAX_CONTROLLERS = 4;
@@ -550,15 +560,27 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
                 break;
             }
             case RequestCodes.GET_GAMEPAD: {
+                receiveData.get();  // isXInput (xinput1_3 selalu 1)
+                final boolean notify = receiveData.get() == 1;
+                if (notify && !gamepadClients.contains(port)) {
+                    gamepadClients.add(port);
+                    Log.d("WinHandler", "XInput UDP: klien xinput1_3 mendaftar di port " + port);
+                }
+                // id 0 = tidak ada pad (xinput1_3 memutus pad); id > 0 = pad XInput indeks 0 terhubung.
+                final int gamepadId = xinputDisabled ? 0 : XINPUT_UDP_GAMEPAD_ID;
+                // Dikirim langsung (bukan lewat antrean actions): antrean baru jalan setelah INIT dari winhandler.exe,
+                // padahal XInputGetState pertama hanya menunggu balasan ini 2 detik lalu melaporkan pad tidak terhubung
+                // (dan game Unity tidak menanyakannya lagi).
+                sendXInputReply(port, gamepadId, inputType);
                 break;
             }
             case RequestCodes.GET_GAMEPAD_STATE: {
                 break;
             }
             case RequestCodes.RELEASE_GAMEPAD: {
-                // currentController = null; // No longer needed
-                // Maybe clear all controllers or reset mapping?
-                // For now, doing nothing is safest as mapping is sticky.
+                gamepadClients.remove(Integer.valueOf(port));
+                // Tanpa break, kasus ini jatuh ke CURSOR_POS_FEEDBACK dan memindahkan kursor ke 0,0 saat game keluar.
+                break;
             }
             case RequestCodes.CURSOR_POS_FEEDBACK: {
                 short x = receiveData.getShort();
@@ -624,6 +646,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             if (slot >= 0 && writers[slot] != null) {
                 writers[slot].writeGamepadState(gamepadState);
             }
+            pushXInputState(gamepadState);
         } else {
             releaseSlot(OSC_DEVICE_ID);
         }
@@ -642,6 +665,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
                 if (slot >= 0 && writers[slot] != null) {
                     writers[slot].writeGamepadState(controller.remappedState);
                 }
+                pushXInputState(controller.remappedState);
                 return;
             }
         }
@@ -650,6 +674,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
         if (slot >= 0 && writers[slot] != null) {
             writers[slot].writeGamepadState(controller.state);
         }
+        pushXInputState(controller.state);
     }
 
     // ---- DroidDeck-port: slot pad terpisah untuk kontrol layar DroidDeck (tidak menyentuh slot OSC bawaan) ----
@@ -660,6 +685,56 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
         int slot = assignSlot(DD_DEVICE_ID);
         if (slot >= 0 && writers[slot] != null) {
             writers[slot].writeGamepadState(state);
+        }
+        pushXInputState(state);
+    }
+
+    private void sendXInputReply(int port, int gamepadId, byte replyInputType) {
+        final DatagramSocket s = socket;
+        final InetAddress host = localhost;
+        if (s == null || host == null)
+            return;
+
+        synchronized (xinputLock) {
+            xinputData.clear();
+            xinputData.put(RequestCodes.GET_GAMEPAD);
+            xinputData.putInt(gamepadId);
+            xinputData.put(replyInputType);
+            xinputPacket.setAddress(host);
+            xinputPacket.setPort(port);
+            try {
+                s.send(xinputPacket);
+            } catch (IOException e) {
+            }
+        }
+    }
+
+    /**
+     * Dorong state pad ke xinput1_3 (UDP) di semua klien yang sudah mendaftar lewat GET_GAMEPAD.
+     * Format paket = yang dibaca controller_update_state() di Wine: [0]=9, [1]=1, [2..5]=id, lalu GamepadState.writeTo().
+     * Memakai paket/buffer sendiri (bukan sendData) karena dipanggil dari thread UI/input, sedangkan sendData
+     * dipakai thread kirim. Sumbu Y dikirim apa adanya (atas = negatif); xinput1_3 yang membalik tandanya.
+     */
+    private void pushXInputState(GamepadState state) {
+        final DatagramSocket s = socket;
+        final InetAddress host = localhost;
+        if (state == null || xinputDisabled || s == null || host == null || gamepadClients.isEmpty())
+            return;
+
+        synchronized (xinputLock) {
+            xinputData.clear();
+            xinputData.put(RequestCodes.GET_GAMEPAD_STATE);
+            xinputData.put((byte) 1);
+            xinputData.putInt(XINPUT_UDP_GAMEPAD_ID);
+            state.writeTo(xinputData);
+            xinputPacket.setAddress(host);
+            for (int port : gamepadClients) {
+                try {
+                    xinputPacket.setPort(port);
+                    s.send(xinputPacket);
+                } catch (IOException e) {
+                }
+            }
         }
     }
 
@@ -699,6 +774,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             }
             usedSlots.remove(slot);
             controllers.remove(deviceId);
+            pushXInputState(neutralState);  // lepas semua tombol di xinput1_3 (sumber yang masih aktif mengirim ulang)
             Log.d("WinHandler", "Device " + deviceId + " disconnected (or OSC disabled). Slot released: " + slot);
         }
     }

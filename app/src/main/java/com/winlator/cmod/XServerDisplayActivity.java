@@ -116,6 +116,7 @@ import com.winlator.cmod.xenvironment.ImageFs;
 import com.winlator.cmod.xenvironment.XEnvironment;
 import com.winlator.cmod.xenvironment.components.ALSAServerComponent;
 import com.winlator.cmod.xenvironment.components.GuestProgramLauncherComponent;
+import com.winlator.cmod.xenvironment.components.DirectSoundComponent;
 import com.winlator.cmod.xenvironment.components.PulseAudioComponent;
 import com.winlator.cmod.xenvironment.components.SysVSharedMemoryComponent;
 import com.winlator.cmod.xenvironment.components.XServerComponent;
@@ -1320,6 +1321,24 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     new XServerComponent(
                             xServer,
                             UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.XSERVER_PATH)));
+        }
+
+        if (audioDriver.equals("direct-sound")) {
+            // Direct Sound (Android): winealsa -> plugin tinyaudio -> server AAudio di aplikasi, tanpa PulseAudio.
+            UnixSocketConfig directSocket = UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.DIRECT_SOUND_SERVER_PATH);
+            File directConf = DirectSoundComponent.prepare(this, directSocket.path);
+            if (directConf != null) {
+                int directBufferMs = 40;
+                try {
+                    directBufferMs = Integer.parseInt(container.getExtra("directSoundBufferMs", "40"));
+                } catch (NumberFormatException ignored) {}
+                envVars.put("ALSA_CONFIG_PATH", directConf.getPath());
+                envVars.put("TINYAUDIO_SOCKET", directSocket.path);
+                environment.addComponent(new DirectSoundComponent(directSocket, directBufferMs));
+            } else {
+                Log.e("XServerDisplayActivity", "Direct Sound tidak tersedia (plugin/libdirectsound hilang), pakai ALSA biasa");
+                audioDriver = "alsa";
+            }
         }
 
         if (audioDriver.equals("alsa")) {
@@ -3148,16 +3167,22 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private void changeWineAudioDriver() {
-        if (!audioDriver.equals(container.getExtra("audioDriver"))) {
+        // Selalu tulis nilai registry (bukan hanya saat extra "audioDriver" berubah): prefix bisa diekstrak ulang dari pola
+        // (ganti Wine/Proton, reset container) sehingga Software\\Wine\\Drivers hilang walau extra masih sama, dan Wine
+        // memilih driver sendiri -> PulseAudio / PulseAudio-GN seolah "tidak terbaca".
+        String wineDriver = null;
+        if (audioDriver.equals("alsa") || audioDriver.equals("direct-sound")) wineDriver = "alsa";
+        else if (audioDriver.equals("pulseaudio") || audioDriver.equals("pulse-audio-gn")) wineDriver = "pulse";
+
+        if (wineDriver != null) {
             File rootDir = imageFs.getRootDir();
             File userRegFile = new File(rootDir, ImageFs.WINEPREFIX + "/user.reg");
             try (WineRegistryEditor registryEditor = new WineRegistryEditor(userRegFile)) {
-                if (audioDriver.equals("alsa")) {
-                    registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "alsa");
-                } else if (audioDriver.equals("pulseaudio") || audioDriver.equals("pulse-audio-gn")) {
-                    registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", "pulse");
-                }
+                registryEditor.setStringValue("Software\\Wine\\Drivers", "Audio", wineDriver);
             }
+            Log.d("XServerDisplayActivity", "Wine Audio driver = " + wineDriver + " (container: " + audioDriver + ")");
+        }
+        if (!audioDriver.equals(container.getExtra("audioDriver"))) {
             container.putExtra("audioDriver", audioDriver);
             container.saveData();
         }

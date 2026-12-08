@@ -473,7 +473,7 @@ private fun ContainerSectionScreen(
                         2 -> {
                             ChoiceSetting(Icons.Outlined.VolumeUp, "Audio Driver", audio, audioEntries) { audio = it }
                             GroupDivider()
-                            InfoText("ALSA offers direct audio output. PulseAudio can improve compatibility in some applications.")
+                            InfoText("ALSA offers direct audio output. PulseAudio can improve compatibility in some applications. Direct Sound (Android) sends audio straight to Android (AAudio) without PulseAudio for lower latency and fewer crackles.")
                         }
                         else -> {
                             ChoiceSetting(Icons.Outlined.VerifiedUser, "DX Wrapper", wrapper, wrapperEntries) {

@@ -138,6 +138,19 @@ jobs:
           test -s app/src/main/assets/wayland-cursors.tzst
           echo "Tema kursor DMZ-White dimasukkan ke APK: $(du -h app/src/main/assets/wayland-cursors.tzst | cut -f1)"
 
+      - name: Build Direct Sound ALSA plugin (bionic arm64) and bundle into APK assets
+        run: |
+          set -euo pipefail
+          sudo apt-get install -y -q libasound2-dev
+          bash extra/directsound/build.sh "$PWD/directsound-out"
+          if [ ! -s directsound-out/libasound_module_pcm_tinyaudio.so ]; then
+            echo "::error::plugin ALSA tinyaudio gagal dibuild; build APK dibatalkan."
+            exit 1
+          fi
+          mkdir -p app/src/main/assets/directsound
+          cp directsound-out/libasound_module_pcm_tinyaudio.so app/src/main/assets/directsound/
+          echo "Plugin Direct Sound dimasukkan ke APK: $(du -h app/src/main/assets/directsound/libasound_module_pcm_tinyaudio.so | cut -f1)"
+
       - name: Build with Gradle
         run: ./gradlew assembleRelease
 

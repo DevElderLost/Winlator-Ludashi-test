@@ -30,6 +30,7 @@
         <item>ALSA</item>
         <item>PulseAudio</item>
         <item>PulseAudio-GN</item>
+        <item>Direct Sound (Android)</item>
     </string-array>
     <string-array name="binding_type_entries">
         <item>Keyboard</item>

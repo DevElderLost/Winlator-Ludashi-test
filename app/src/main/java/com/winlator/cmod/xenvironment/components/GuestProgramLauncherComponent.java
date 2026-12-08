@@ -354,6 +354,9 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             for (String wineLibDir : WaylandComponent.wineLibDirs(wineInfo.path))
                 if (new File(wineLibDir).isDirectory()) ldLibraryPath += ":" + wineLibDir;
         }
+        // Pustaka klien PulseAudio (libpulse.so.0) untuk winepulse.drv; paling akhir supaya tidak menimpa pustaka imagefs.
+        File pulseClientDir = new File(environment.getContext().getFilesDir(), PulseAudioComponent.CLIENT_LIB_DIR);
+        if (pulseClientDir.isDirectory()) ldLibraryPath += ":" + pulseClientDir.getPath();
         execEnvVars.put("LD_LIBRARY_PATH", ldLibraryPath);
         execEnvVars.put("XDG_CONFIG_DIRS", rootDir.getPath() + "/usr/etc/xdg");
         execEnvVars.put("GST_PLUGIN_PATH", rootDir.getPath() + "/usr/lib/gstreamer-1.0");

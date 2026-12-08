@@ -2,6 +2,7 @@ package com.winlator.cmod.xenvironment.components;
 
 import android.content.Context;
 import android.os.Process;
+import android.util.Log;
 
 import com.winlator.cmod.core.AppUtils;
 import com.winlator.cmod.core.FileUtils;
@@ -38,6 +39,11 @@ public class PulseAudioComponent extends EnvironmentComponent {
             "libgn_sndfile.so"
     };
 
+    private static final String TAG = "PulseAudioComponent";
+    /** Folder pustaka klien PulseAudio untuk Wine (ditambahkan ke LD_LIBRARY_PATH guest oleh GuestProgramLauncherComponent). */
+    public static final String CLIENT_LIB_DIR = "pulse-client";
+    private static final long SOCKET_WAIT_MS = 4000;
+
     private final UnixSocketConfig socketConfig;
     private final boolean gameNative;
     private static int pid = -1;
@@ -57,7 +63,58 @@ public class PulseAudioComponent extends EnvironmentComponent {
         synchronized (lock) {
             stop();
             pid = execPulseAudio();
+            waitForSocket();
         }
+    }
+
+    /**
+     * Daemon dijalankan asinkron; soketnya baru ada beberapa ratus ms kemudian. Wine (winepulse.drv) mencoba tersambung
+     * saat pertama kali mendaftar perangkat audio dan TIDAK mencoba lagi bila gagal -> game senyap seumur sesi. Tunggu
+     * sampai soket siap sebelum komponen berikutnya (peluncur Wine) dimulai.
+     */
+    private void waitForSocket() {
+        File socket = new File(socketConfig.path);
+        long start = android.os.SystemClock.elapsedRealtime();
+        while (!socket.exists() && android.os.SystemClock.elapsedRealtime() - start < SOCKET_WAIT_MS) {
+            try {
+                Thread.sleep(20);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        long waited = android.os.SystemClock.elapsedRealtime() - start;
+        if (socket.exists()) Log.i(TAG, "Soket PulseAudio siap setelah " + waited + " ms: " + socket);
+        else Log.e(TAG, "Soket PulseAudio TIDAK muncul dalam " + waited + " ms (daemon gagal jalan?): " + socket);
+    }
+
+    /**
+     * Wine (bionic) memuat libpulse lewat dlopen("libpulse.so.0") dari winepulse.so, tetapi pustaka PulseAudio milik aplikasi
+     * bernama libpulse.so (SONAME libpulse.so), hanya ada di folder daemon, dan tidak ada di LD_LIBRARY_PATH Wine.
+     * Salin pustaka klien (varian yang sama dengan daemon: biasa atau GN) ke folder tersendiri dengan kedua nama itu.
+     */
+    private void stageClientLibraries(File workingDir) {
+        Context context = environment.getContext();
+        File clientDir = new File(context.getFilesDir(), CLIENT_LIB_DIR);
+        clientDir.mkdirs();
+        FileUtils.chmod(clientDir, 0771);
+        String[][] copies = {
+                {"libpulse.so", "libpulse.so"},
+                {"libpulse.so", "libpulse.so.0"},
+                {"libpulsecommon-13.0.so", "libpulsecommon-13.0.so"},
+                {"libsndfile.so", "libsndfile.so"}
+        };
+        for (String[] copy : copies) {
+            File src = new File(workingDir, copy[0]);
+            File dst = new File(clientDir, copy[1]);
+            try {
+                Files.copy(src.toPath(), dst.toPath(), StandardCopyOption.REPLACE_EXISTING);
+                FileUtils.chmod(dst, 0771);
+            } catch (IOException error) {
+                Log.e(TAG, "Gagal menyiapkan pustaka klien " + copy[1] + ": " + error.getMessage());
+            }
+        }
+        Log.i(TAG, "Pustaka klien PulseAudio untuk Wine di " + clientDir + (gameNative ? " (GN)" : ""));
     }
 
     @Override
@@ -145,6 +202,7 @@ public class PulseAudioComponent extends EnvironmentComponent {
         envVars.add("TMPDIR=" + environment.getTmpDir());
 
         copyFromLibraryDir(workingDir);
+        stageClientLibraries(workingDir);
 
         String command = workingDir.getAbsolutePath() + "/libpulseaudio.so";
         command += " --system=false";

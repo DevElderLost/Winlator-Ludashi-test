@@ -22,6 +22,7 @@
 #include <fcntl.h>
 #include <poll.h>
 #include <stdint.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -30,6 +31,14 @@
 #include <time.h>
 #include <unistd.h>
 #include "tinyaudio_proto.h"
+
+/*
+ * Jangan memakai SNDERR milik header ALSA: header baru (alsa-lib >= 1.2.10, mis. di runner CI) mengubahnya menjadi
+ * snd_lib_log(), simbol yang TIDAK ada di libasound.so.2 milik imagefs Winlator -> dlopen plugin gagal
+ * ("cannot locate symbol snd_lib_log") dan game tidak bersuara. Pesan galat ditulis langsung ke stderr.
+ */
+#undef SNDERR
+#define SNDERR(...) do { fprintf(stderr, "tinyaudio: " __VA_ARGS__); fputc('\n', stderr); } while (0)
 
 #define RETRY_NS (500LL * 1000 * 1000)
 

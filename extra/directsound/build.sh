@@ -21,6 +21,11 @@ trap 'rm -rf "$W"' EXIT
 "$CC" -c -fPIC -DPIC -O2 -Wall -Wextra -Wno-unused-parameter -std=gnu11 -idirafter /usr/include \
   -o "$W/plugin.o" "$HERE/libasound_module_pcm_tinyaudio.c"
 
+# 1b) Penjaga: plugin tidak boleh bergantung pada simbol baru yang tidak ada di libasound imagefs.
+if "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -u "$W/plugin.o" | grep -q "snd_lib_log"; then
+  echo "plugin memakai snd_lib_log (tidak ada di libasound imagefs); gunakan SNDERR kustom"; exit 1
+fi
+
 # 2) Stub libasound.so.2 dari simbol yang tidak terdefinisi di plugin (snd_lib_error adalah variabel, sisanya fungsi).
 "$NDK/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm" -u "$W/plugin.o" | awk '$2 ~ /^_?snd_/ {print $2}' | sort -u > "$W/syms.txt" || true
 {

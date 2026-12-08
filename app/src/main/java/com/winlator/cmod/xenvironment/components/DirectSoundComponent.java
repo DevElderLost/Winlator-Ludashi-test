@@ -61,7 +61,6 @@ public class DirectSoundComponent extends EnvironmentComponent {
                 "defaults.namehint.showall off",
                 "defaults.namehint.basic on",
                 "defaults.namehint.extended off",
-                "pcm.null { type null }",
                 "pcm_type.tinyaudio {",
                 "    lib \"" + plugin.getAbsolutePath() + "\"",
                 "}",
@@ -69,19 +68,11 @@ public class DirectSoundComponent extends EnvironmentComponent {
                 "    type tinyaudio",
                 "    socket \"" + socketPath + "\"",
                 "}",
-                "pcm.winlator_direct_out {",
+                // plug: konversi format/rate/channel otomatis. Plugin hanya untuk keluaran; membuka masukan (mikrofon) gagal
+                // dengan bersih. JANGAN memakai pcm "null": plugin null membuka /dev/full yang ditolak Android (EACCES).
+                "pcm.!default {",
                 "    type plug",
                 "    slave.pcm \"winlator_direct_raw\"",
-                "}",
-                // Plugin tinyaudio hanya untuk keluaran; masukan dibuat senyap supaya aplikasi duplex tetap bisa membuka perangkat.
-                "pcm.winlator_direct_in {",
-                "    type plug",
-                "    slave.pcm \"null\"",
-                "}",
-                "pcm.!default {",
-                "    type asym",
-                "    playback.pcm \"winlator_direct_out\"",
-                "    capture.pcm \"winlator_direct_in\"",
                 "    hint { description \"Android Direct Sound\" }",
                 "}",
                 ""));

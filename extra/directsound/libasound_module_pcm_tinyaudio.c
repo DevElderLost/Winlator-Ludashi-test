@@ -263,8 +263,12 @@ SND_PCM_PLUGIN_DEFINE_FUNC(tinyaudio)
         const char *id;
         if (snd_config_get_id(n, &id) < 0) continue;
         if (!strcmp(id, "comment") || !strcmp(id, "type") || !strcmp(id, "hint")) continue;
-        if (!strcmp(id, "socket") && !getenv("TINYAUDIO_SOCKET")) {
-            if (snd_config_get_string(n, &sock) < 0) { SNDERR("socket harus string"); return -EINVAL; }
+        if (!strcmp(id, "socket")) {
+            /* TINYAUDIO_SOCKET (env) menimpa isi konfigurasi; parameter "socket" tetap harus diterima, bukan dianggap galat. */
+            if (!getenv("TINYAUDIO_SOCKET") && snd_config_get_string(n, &sock) < 0) {
+                SNDERR("socket harus string");
+                return -EINVAL;
+            }
             continue;
         }
         SNDERR("Parameter tidak dikenal: %s", id);

@@ -73,6 +73,10 @@ public class WinHandler {
     private final DatagramPacket xinputPacket = new DatagramPacket(xinputBytes, 64);
     private final ByteBuffer xinputData = ByteBuffer.wrap(xinputBytes).order(ByteOrder.LITTLE_ENDIAN);
     private final Object xinputLock = new Object();
+    // Paket GET_GAMEPAD yang dibaca dinput8 (Wine, gamepad.c): [0]=8, [1..4]=id, [5]=tipe input, [6..9]=panjang nama,
+    // [10..]=nama. Semua byte paket harus ditulis ulang tiap kali: xinputBytes dipakai bergantian dengan paket
+    // GET_GAMEPAD_STATE, jadi tanpa dibersihkan, byte 6..9 berisi sisa state tombol/stik dan terbaca sebagai panjang nama.
+    private static final byte[] XINPUT_PAD_NAME = "DroidDeck Virtual Gamepad".getBytes(java.nio.charset.StandardCharsets.US_ASCII);
     // DatagramSocket.send di thread UI/input melempar NetworkOnMainThreadException, jadi paket state dikirim dari thread ini.
     private final java.util.concurrent.ExecutorService xinputSender = Executors.newSingleThreadExecutor();
     private final GamepadState neutralState = new GamepadState();
@@ -699,10 +703,13 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             return;
 
         synchronized (xinputLock) {
+            java.util.Arrays.fill(xinputBytes, (byte) 0);
             xinputData.clear();
             xinputData.put(RequestCodes.GET_GAMEPAD);
             xinputData.putInt(gamepadId);
             xinputData.put(replyInputType);
+            xinputData.putInt(XINPUT_PAD_NAME.length);
+            xinputData.put(XINPUT_PAD_NAME);
             xinputPacket.setAddress(host);
             xinputPacket.setPort(port);
             try {
@@ -726,6 +733,7 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
         final byte[] payload;
         synchronized (xinputLock) {
+            java.util.Arrays.fill(xinputBytes, (byte) 0);
             xinputData.clear();
             xinputData.put(RequestCodes.GET_GAMEPAD_STATE);
             xinputData.put((byte) 1);

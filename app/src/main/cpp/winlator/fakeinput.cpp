@@ -240,7 +240,7 @@ static std::unordered_map<int, DeckFd *> &deck_fds() { static auto *m = new std:
 // bisa dipercaya setelah startup, jadi nilai awal itulah yang dipakai.
 static const char *const DECK_ENV_NAMES[] = {"FAKE_EVDEV_DECK", "FAKE_DECK_STATE", "FAKE_DECK_SYSFS_DIR",
                                               "FAKE_DECK_DEVDIR", "FAKE_DECK_STATUS", "FAKE_DECK_POLL_US", "FAKE_DECK_IDLE_US",
-                                              "FAKE_DECK_ANALOG_US", "FAKE_DECK_MOTION_US"};
+                                              "FAKE_DECK_ANALOG_US", "FAKE_DECK_MOTION_US", "FAKE_EVDEV_SYSFS_DIR"};
 static constexpr int DECK_ENV_COUNT = sizeof(DECK_ENV_NAMES) / sizeof(DECK_ENV_NAMES[0]);
 static char *deck_env_snapshot[DECK_ENV_COUNT];
 static bool deck_env_snapped = false;
@@ -295,6 +295,39 @@ static bool deck_enabled() {
     if (deck_env_snapped) on = now;  // cache hanya setelah snapshot ada; sebelumnya jangan membekukan nilai 0
     return now == 1;
 }
+
+// ---- evdev-sysfs: pohon sysfs palsu untuk /dev/input/eventN (sama seperti hidraw16 milik Deck) ----
+// winebus memanggil realpath("/sys/class/input/eventN") lalu membuat udev_device dari hasilnya. Tanpa pengalihan,
+// jalur itu menunjuk ke sysfs ASLI HP: event0 asli = qcom,power-on (tombol power), dan libudev gagal membukanya
+// ("failed to create udev device from syspath"). Pohon palsu dibuat Java (FakeEvdevSysfs) di FAKE_EVDEV_SYSFS_DIR.
+// Berlaku sendiri-sendiri: tidak bergantung pada FAKE_EVDEV_DECK.
+static constexpr int EVDEV_SLOTS = 4;       // sama dengan MAX_CONTROLLERS di WinHandler
+static constexpr int EVDEV_MAJOR = 13;      // major evdev Linux asli
+static constexpr int EVDEV_MINOR_BASE = 64; // eventN = 13:(64+N)
+
+static const char *evdev_sysfs_root() { return deck_env("FAKE_EVDEV_SYSFS_DIR"); }
+static bool fake_sysfs_enabled() { return deck_enabled() || evdev_sysfs_root() != nullptr; }
+
+// true bila path menunjuk salah satu node evdev palsu (slot 0..EVDEV_SLOTS-1) atau pohon /sys/devices/droidinput.
+static bool evdev_match(const char *path) {
+    static const struct { const char *prefix; int base; } kNumbered[] = {
+        {"/sys/class/input/event", 0},
+        {"/sys/dev/char/13:", EVDEV_MINOR_BASE},
+        {"/run/udev/data/c13:", EVDEV_MINOR_BASE},
+    };
+    for (const auto &k : kNumbered) {
+        size_t n = strlen(k.prefix);
+        if (strncmp(path, k.prefix, n) != 0) continue;
+        char *end = nullptr;
+        long v = strtol(path + n, &end, 10);
+        if (end == path + n || v < k.base || v >= k.base + EVDEV_SLOTS) continue;
+        if (*end == '\0' || *end == '/') return true;
+    }
+    static const char kTree[] = "/sys/devices/droidinput";
+    size_t n = sizeof(kTree) - 1;
+    return !strncmp(path, kTree, n) && (path[n] == '\0' || path[n] == '/');
+}
+// ---- end evdev-sysfs (helper) ----
 
 static inline void deck_put16(uint8_t *at, int v) { at[0] = v & 0xff; at[1] = (v >> 8) & 0xff; }
 static inline void deck_put32(uint8_t *at, uint32_t v) { for (int i = 0; i < 4; i++) at[i] = (uint8_t)(v >> (8 * i)); }
@@ -676,7 +709,7 @@ static bool deck_is_node(const char *path) {
 static std::atomic<bool> deck_hot{false};
 
 // Pohon sysfs Deck (ditulis DDDeck.java) mencerminkan path absolutnya di bawah FAKE_DECK_SYSFS_DIR.
-static bool deck_redirect(const char *path, std::string &out) {
+static bool deck_redirect_hidraw(const char *path, std::string &out) {
     if (!path || path[0] != '/' || !deck_enabled()) return false;
     const char *root = deck_env("FAKE_DECK_SYSFS_DIR");
     if (!root) return false;
@@ -698,19 +731,51 @@ static bool deck_redirect(const char *path, std::string &out) {
     return false;
 }
 
+// Pengalihan gabungan: pohon hidraw Deck (FAKE_DECK_SYSFS_DIR) dan pohon evdev palsu (FAKE_EVDEV_SYSFS_DIR).
+static bool deck_redirect(const char *path, std::string &out) {
+    if (!path || path[0] != '/') return false;
+    const char *evroot = evdev_sysfs_root();
+    if (!deck_enabled() && !evroot) return false;
+    if (!deck_hot.load(std::memory_order_relaxed) && (!strncmp(path, "/sys", 4) || !strncmp(path, "/run/udev", 9)))
+        deck_hot.store(true, std::memory_order_relaxed);
+    if (deck_redirect_hidraw(path, out)) return true;
+    if (evroot && evdev_match(path)) {
+        static std::atomic<bool> noted{false};
+        if (!noted.exchange(true)) Logger::log("evdev: sysfs %s -> %s%s\n", path, evroot, path);
+        out.assign(evroot);
+        out += path;
+        return true;
+    }
+    return false;
+}
+
+// Dua akar pohon palsu: Deck (hidraw) dan evdev.
+static int fake_roots(const char *roots[2]) {
+    int n = 0;
+    if (const char *r = deck_env("FAKE_DECK_SYSFS_DIR")) roots[n++] = r;
+    if (const char *r = evdev_sysfs_root()) roots[n++] = r;
+    return n;
+}
+
 static bool deck_under_root(const char *path) {
-    const char *root = deck_env("FAKE_DECK_SYSFS_DIR");
-    return root && path && !strncmp(path, root, strlen(root));
+    if (!path) return false;
+    const char *roots[2];
+    int count = fake_roots(roots);
+    for (int i = 0; i < count; i++)
+        if (!strncmp(path, roots[i], strlen(roots[i]))) return true;
+    return false;
 }
 
 // Hasil yang memuat folder pohon dikembalikan ke bentuk /sys/... agar libudev menerimanya.
 static size_t deck_strip_root(char *buf, size_t length) {
-    const char *root = deck_env("FAKE_DECK_SYSFS_DIR");
-    if (!root) return length;
-    size_t n = strlen(root);
-    if (length >= n && !strncmp(buf, root, n)) {
-        memmove(buf, buf + n, length - n);
-        return length - n;
+    const char *roots[2];
+    int count = fake_roots(roots);
+    for (int i = 0; i < count; i++) {
+        size_t n = strlen(roots[i]);
+        if (length >= n && !strncmp(buf, roots[i], n)) {
+            memmove(buf, buf + n, length - n);
+            return length - n;
+        }
     }
     return length;
 }
@@ -860,7 +925,7 @@ EXPORT ssize_t readlink(const char *path, char *buf, size_t size) {
     std::string redirected;
     bool hit = deck_redirect(path, redirected);
     ssize_t result = real(hit ? redirected.c_str() : path, buf, size);
-    if (result > 0 && deck_enabled()) result = (ssize_t)deck_strip_root(buf, (size_t)result);
+    if (result > 0 && fake_sysfs_enabled()) result = (ssize_t)deck_strip_root(buf, (size_t)result);
     return result;
 }
 
@@ -906,7 +971,7 @@ EXPORT int statfs(const char *path, struct statfs *buf) {
 EXPORT int fstatfs(int fd, struct statfs *buf) {
     static auto real = reinterpret_cast<int (*)(int, struct statfs *)>(dlsym(RTLD_NEXT, "fstatfs"));
     int result = real(fd, buf);
-    if (result == 0 && deck_enabled()) {
+    if (result == 0 && fake_sysfs_enabled()) {
         char link[64], path[PATH_MAX];
         snprintf(link, sizeof(link), "/proc/self/fd/%d", fd);
         ssize_t length = syscall(SYS_readlinkat, AT_FDCWD, link, path, sizeof(path) - 1);
@@ -964,14 +1029,14 @@ DECK_HOOK int deck_hook_fstat64(int fd, void *buf) __asm__("fstat64");
 int deck_hook_fstat64(int fd, void *buf) { return fstat(fd, (struct stat *)buf); }
 
 static int deck_fstatat_impl(int dirfd, const char *path, void *buf, int flags) {
-    if (deck_enabled() && buf) {
+    if (fake_sysfs_enabled() && buf) {
         if (path && !*path && (flags & AT_EMPTY_PATH) && deck_find(dirfd)) {
             deck_fill_stat((struct stat *)buf);
             return 0;
         }
         std::string abs, red;
         if (deck_abs_path(dirfd, path, abs)) {
-            if (abs == DECK_NODE) { deck_fill_stat((struct stat *)buf); return 0; }
+            if (deck_is_node(abs.c_str())) { deck_fill_stat((struct stat *)buf); return 0; }
             if (deck_redirect(abs.c_str(), red))
                 return (int)syscall(SYS_newfstatat, AT_FDCWD, red.c_str(), buf, flags);
         }
@@ -987,14 +1052,14 @@ int deck_hook_fstatat64(int dirfd, const char *path, void *buf, int flags) { ret
 
 DECK_HOOK int deck_hook_statx(int dirfd, const char *path, int flags, unsigned int mask, void *buf) __asm__("statx");
 int deck_hook_statx(int dirfd, const char *path, int flags, unsigned int mask, void *buf) {
-    if (deck_enabled() && buf) {
+    if (fake_sysfs_enabled() && buf) {
         if (path && !*path && (flags & AT_EMPTY_PATH) && deck_find(dirfd)) {
             deck_fill_statx((DeckStatx *)buf);
             return 0;
         }
         std::string abs, red;
         if (deck_abs_path(dirfd, path, abs)) {
-            if (abs == DECK_NODE) { deck_fill_statx((DeckStatx *)buf); return 0; }
+            if (deck_is_node(abs.c_str())) { deck_fill_statx((DeckStatx *)buf); return 0; }
             if (deck_redirect(abs.c_str(), red))
                 return (int)syscall(SYS_statx, AT_FDCWD, red.c_str(), flags, mask, buf);
         }
@@ -1005,8 +1070,8 @@ int deck_hook_statx(int dirfd, const char *path, int flags, unsigned int mask, v
 DECK_HOOK int deck_hook_faccessat(int dirfd, const char *path, int mode, int flags) __asm__("faccessat");
 int deck_hook_faccessat(int dirfd, const char *path, int mode, int flags) {
     std::string abs, red;
-    if (deck_enabled() && deck_abs_path(dirfd, path, abs)) {
-        if (abs == DECK_NODE) return 0;
+    if (fake_sysfs_enabled() && deck_abs_path(dirfd, path, abs)) {
+        if (deck_is_node(abs.c_str())) return 0;
         if (deck_redirect(abs.c_str(), red)) { dirfd = AT_FDCWD; path = red.c_str(); }
     }
     if (flags) {
@@ -1019,12 +1084,12 @@ int deck_hook_faccessat(int dirfd, const char *path, int mode, int flags) {
 DECK_HOOK ssize_t deck_hook_readlinkat(int dirfd, const char *path, char *buf, size_t size) __asm__("readlinkat");
 ssize_t deck_hook_readlinkat(int dirfd, const char *path, char *buf, size_t size) {
     std::string abs, red;
-    if (deck_enabled() && deck_abs_path(dirfd, path, abs) && deck_redirect(abs.c_str(), red)) {
+    if (fake_sysfs_enabled() && deck_abs_path(dirfd, path, abs) && deck_redirect(abs.c_str(), red)) {
         dirfd = AT_FDCWD;
         path = red.c_str();
     }
     ssize_t result = syscall(SYS_readlinkat, dirfd, path, buf, size);
-    if (result > 0 && deck_enabled()) result = (ssize_t)deck_strip_root(buf, (size_t)result);
+    if (result > 0 && fake_sysfs_enabled()) result = (ssize_t)deck_strip_root(buf, (size_t)result);
     return result;
 }
 
@@ -1163,7 +1228,7 @@ EXPORT int openat(int dirfd, const char *pathname, int flags, ...) {
 			return open_deck_hidraw(flags);
 		if (deck_redirect(pathname, deck_path)) {
 			pathname = deck_path.c_str();
-		} else if (pathname[0] != '/' && deck_enabled() && deck_abs_path(dirfd, pathname, deck_abs)) {
+		} else if (pathname[0] != '/' && fake_sysfs_enabled() && deck_abs_path(dirfd, pathname, deck_abs)) {
 			if (deck_is_node(deck_abs.c_str()))
 				return open_deck_hidraw(flags);
 			if (deck_redirect(deck_abs.c_str(), deck_path)) {
@@ -1227,7 +1292,7 @@ EXPORT int stat(const char *pathname, struct stat *statbuf) {
 	int ret = my_stat(pathname, statbuf);
     
     if (event && event_number >= 0) {
-		statbuf->st_rdev = makedev(1, event_number);
+		statbuf->st_rdev = makedev(EVDEV_MAJOR, EVDEV_MINOR_BASE + event_number);  // sama dengan file "dev" di sysfs palsu
 	}
 
 	return ret;
@@ -1245,7 +1310,7 @@ EXPORT int fstat(int fd, struct stat *buf) {
 
     auto controller = controller_map.find(fd);
     if (controller != controller_map.end()) {
-    	buf->st_rdev = makedev(1, get_event_number(controller->second));
+    	buf->st_rdev = makedev(EVDEV_MAJOR, EVDEV_MINOR_BASE + get_event_number(controller->second));  // sama dengan file "dev" di sysfs palsu
     }
 
     return ret;

@@ -475,6 +475,13 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             com.winlator.cmod.droiddeck.DDDeck.resetStatus();  // ST_OPEN dihitung dari nol untuk peluncuran ini
         }
 
+        // evdev: realpath("/sys/class/input/eventN") oleh winebus harus berakhir di pohon sysfs palsu (seperti hidraw16),
+        // bukan di sysfs asli HP (event0 asli = tombol power qcom,power-on). Berlaku walau pad Deck mati.
+        if (event0.exists()) {
+            String evdevSysfs = com.winlator.cmod.inputcontrols.FakeEvdevSysfs.prepare(environment.getContext().getFilesDir());
+            if (evdevSysfs != null) execEnvVars.put("FAKE_EVDEV_SYSFS_DIR", evdevSysfs);
+        }
+
         Log.d("GuestLauncher", "Final LD_PRELOAD: " + ld_preload);
         execEnvVars.put("LD_PRELOAD", ld_preload);
 

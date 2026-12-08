@@ -20,7 +20,7 @@ public final class FakeEvdevSysfs {
     private static final String TAG = "FakeEvdevSysfs";
     public static final int SLOTS = 4;            // sama dengan MAX_CONTROLLERS di WinHandler dan EVDEV_SLOTS di fakeinput.cpp
     private static final int MAJOR = 13, MINOR_BASE = 64;
-    private static final int VERSION = 1;         // naikkan bila tata letak pohon berubah
+    private static final int VERSION = 2;         // naikkan bila tata letak pohon berubah
 
     private FakeEvdevSysfs() {}
 
@@ -84,7 +84,12 @@ public final class FakeEvdevSysfs {
         link(new File(classInput, "input" + n), dir(root, inputPath));
         link(new File(dir(root, "sys/dev/char"), MAJOR + ":" + minor), dir(root, eventPath));
         // Basis data udev (dibaca libudev untuk properti perangkat): dikenali sebagai joystick.
-        write(root, "run/udev/data", "c" + MAJOR + ":" + minor, "I:1\nE:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\n");
+        // SDL (udev_device_new_from_devnum -> ID_VENDOR_ID/ID_MODEL_ID/ID_REVISION) dan udev umumnya membaca VID/PID dari sini;
+        // tanpa properti ini pad tampil sebagai vid 0000 / pid 0000 di winebus (sdl_add_device) dan di game.
+        write(root, "run/udev/data", "c" + MAJOR + ":" + minor,
+                "I:1\nE:ID_INPUT=1\nE:ID_INPUT_JOYSTICK=1\nE:ID_BUS=usb\n"
+                + String.format(Locale.US, "E:ID_VENDOR_ID=%04x\nE:ID_MODEL_ID=%04x\nE:ID_REVISION=0110\n", vendor, product)
+                + "E:ID_VENDOR=Generic\nE:ID_MODEL=Generic_HID_Gamepad_" + n + "\n");
     }
 
     /** Bitmask format sysfs capabilities: kata 64-bit heksa, tertinggi dulu; kata berikutnya diisi nol sampai 16 digit. */

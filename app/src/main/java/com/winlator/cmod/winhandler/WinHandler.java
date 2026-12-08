@@ -398,6 +398,32 @@ public class WinHandler {
         }
     }
 
+    // DroidDeck-rumble: rumble XInput (XInputSetState) tidak punya durasi - nilainya berlaku sampai game mengirim 0.
+    // Getar dijalankan dengan batas aman lalu dibatalkan saat nilai 0 datang. Pad XInput UDP dimainkan oleh pad
+    // DroidDeck/OSC (motor HP) atau controller fisik pertama yang punya slot.
+    private static final int XINPUT_RUMBLE_MAX_MS = 10000;
+    private int lastXInputLeft = 0, lastXInputRight = 0;
+
+    private void triggerXInputVibration(int left, int right) {
+        if (left == lastXInputLeft && right == lastXInputRight) return;
+        lastXInputLeft = left;
+        lastXInputRight = right;
+        final boolean stop = left == 0 && right == 0;
+        final int duration = stop ? 0 : XINPUT_RUMBLE_MAX_MS;
+
+        Integer slot = deviceToSlot.get(DD_DEVICE_ID);
+        if (slot == null) slot = deviceToSlot.get(OSC_DEVICE_ID);
+        if (slot == null) {
+            for (Map.Entry<Integer, Integer> entry : deviceToSlot.entrySet()) { slot = entry.getValue(); break; }
+        }
+        if (slot != null && isValidSlot(slot)) {
+            triggerVibration(left, right, duration, slot);
+        } else {
+            // Pad DroidDeck yang hanya mengirim XInput (evdev Off / klien hidraw Deck aktif) tidak punya slot evdev.
+            triggerDeckVibration(left, right, duration);
+        }
+    }
+
     private void triggerVibration(int strong, int weak, int durationMs, int slot) {
     if (slot == DECK_RUMBLE_SLOT) {
         triggerDeckVibration(strong, weak, durationMs);
@@ -584,8 +610,16 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
             case RequestCodes.GET_GAMEPAD_STATE: {
                 break;
             }
+            case RequestCodes.SET_GAMEPAD_VIBRATION: {
+                receiveData.getInt();  // id pad XInput (hanya satu pad UDP)
+                int left = receiveData.getShort() & 0xFFFF;
+                int right = receiveData.getShort() & 0xFFFF;
+                triggerXInputVibration(left, right);
+                break;
+            }
             case RequestCodes.RELEASE_GAMEPAD: {
                 gamepadClients.remove(Integer.valueOf(port));
+                triggerXInputVibration(0, 0);  // game keluar: jangan biarkan motor tetap bergetar
                 // Tanpa break, kasus ini jatuh ke CURSOR_POS_FEEDBACK dan memindahkan kursor ke 0,0 saat game keluar.
                 break;
             }

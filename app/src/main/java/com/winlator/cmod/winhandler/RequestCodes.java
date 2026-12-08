@@ -15,4 +15,6 @@ abstract class RequestCodes {
     public static final byte KEYBOARD_EVENT = 11;
     public static final byte BRING_TO_FRONT = 12;
     public static final byte CURSOR_POS_FEEDBACK = 13;
+    // DroidDeck-rumble: XInputSetState dari xinput1_3 (id pad int, motor kiri u16, motor kanan u16)
+    public static final byte SET_GAMEPAD_VIBRATION = 14;
 }

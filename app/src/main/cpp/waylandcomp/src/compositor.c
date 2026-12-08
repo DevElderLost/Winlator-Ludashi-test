@@ -2284,9 +2284,19 @@ static void scene_size(int *w, int *h) {
         /* Wine laid its screen out at the output's size: showing the largest window instead scaled the whole
          * screen to it (a 1024x576 file manager came out 1.25x too big, the taskbar was pushed off the
          * picture) and rescaled it every time a bigger or smaller window came and went, which flickered.
-         * A window larger than the screen (a game asking for more than Wine's mode) still grows the scene. */
-        if (*w < g_output_w) *w = g_output_w;
-        if (*h < g_output_h) *h = g_output_h;
+         * Only a fullscreen window larger than Wine's mode may grow the scene. An ordinary Wine window taller
+         * or wider than the screen (a launcher dialog 723x644 at 119,-50 on a 960x544 screen, a game window
+         * with its frame 968x556) is clipped like on Windows: growing the scene for it shrank the whole picture
+         * and lifted the taskbar off the bottom of the screen. */
+        *w = g_output_w;
+        *h = g_output_h;
+        wl_list_for_each(s, &g_toplevels, toplevel_link) {
+            int sw, sh;
+            if (!s->mapped || !s->fullscreen || s->xdg_popup) continue;
+            surface_size(s, &sw, &sh);
+            if (sw > *w) *w = sw;
+            if (sh > *h) *h = sh;
+        }
         return;
     }
     if (*w <= 0 || *h <= 0) {

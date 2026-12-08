@@ -154,14 +154,10 @@ public final class DDController {
 
     private static final DDOnScreenControls.Sink padSink = new DDOnScreenControls.Sink() {
         @Override public void onPad(GamepadState state) {
-            WinHandler wh = winHandler();
-            // DroidDeck-deck: mode pad Deck menulis file state; evdev tetap dikirim bila dipilih
-            if (DDDeck.isSessionActive()) {
-                DDDeck.updatePad(state);
-                if (!DDDeck.isEvdevActive()) return;
-            }
+            // DroidDeck-deck: mode pad Deck menulis file state (hidraw); evdev dan XInput UDP adalah jalur terpisah
+            if (DDDeck.isSessionActive()) DDDeck.updatePad(state);
             padBase.copy(state);  // simpan agar D-pad trackpad bisa digabung
-            if (wh != null) wh.sendDroidDeckGamepadState(withPadDpad());
+            sendPadToWine(winHandler());
         }
 
         // Tombol Steam: hotkey overlay Steam (Shift+Tab). Hanya terkirim bila ada window yang menerima.
@@ -579,8 +575,19 @@ public final class DDController {
     };
 
     private static void pushPadState() {
-        WinHandler wh = winHandler();
-        if (wh != null && DDDeck.isEvdevActive()) wh.sendDroidDeckGamepadState(withPadDpad());
+        sendPadToWine(winHandler());
+    }
+
+    /**
+     * evdev mengikuti DDDeck.isEvdevActive() (dimatikan saat klien hidraw Deck memegang pad, agar tidak ada input
+     * ganda untuk game SDL). XInput UDP TIDAK bergantung pada itu: xinput1_3 tidak bisa membaca evdev/hidraw, jadi
+     * bila ikut dimatikan game XInput tidak menerima input sama sekali. Matikan lewat opsi disableXinput.
+     */
+    private static void sendPadToWine(WinHandler wh) {
+        if (wh == null) return;
+        GamepadState s = withPadDpad();
+        if (DDDeck.isEvdevActive()) wh.sendDroidDeckEvdevState(s);
+        wh.sendDroidDeckXInputState(s);
     }
 
     private static void moveMouse(boolean touching, float x, float y) {

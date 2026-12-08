@@ -687,12 +687,28 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
     // ---- DroidDeck-port: slot pad terpisah untuk kontrol layar DroidDeck (tidak menyentuh slot OSC bawaan) ----
     private static final int DD_DEVICE_ID = -7001;
 
+    /** Kompatibilitas: kirim ke dua jalur sekaligus. Pemanggil baru sebaiknya memanggil keduanya secara terpisah. */
     public void sendDroidDeckGamepadState(GamepadState state) {
+        sendDroidDeckEvdevState(state);
+        sendDroidDeckXInputState(state);
+    }
+
+    /** Jalur evdev: file fakeinput -> libfakeinput -> winebus/SDL. Tidak menyentuh UDP. */
+    public void sendDroidDeckEvdevState(GamepadState state) {
         if (state == null) return;
         int slot = assignSlot(DD_DEVICE_ID);
         if (slot >= 0 && writers[slot] != null) {
             writers[slot].writeGamepadState(state);
         }
+    }
+
+    /**
+     * Jalur XInput UDP (xinput1_3 port 7949 dan dinput gamepad.c port 7948). Tidak menyentuh evdev/slot: jalur ini
+     * tidak boleh ikut mati ketika evdev dimatikan (mis. klien hidraw Deck aktif), karena xinput1_3 di fork Proton
+     * ini hanya bisa membaca UDP. Yang mengaturnya adalah opsi "disableXinput" (setXInputDisabled).
+     */
+    public void sendDroidDeckXInputState(GamepadState state) {
+        if (state == null) return;
         pushXInputState(state);
     }
 
@@ -759,6 +775,8 @@ public void setVibrationEnabledForSlot(int slot, boolean enabled) {
 
     public void releaseDroidDeckGamepad() {
         releaseSlot(DD_DEVICE_ID);
+        // Pad bisa saja hanya mengirim XInput (tanpa slot evdev); releaseSlot() tidak melepas tombol di kasus itu.
+        pushXInputState(neutralState);
     }
     // ---- end DroidDeck-port ----
 

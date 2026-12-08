@@ -1297,6 +1297,27 @@ EXPORT int inotify_add_watch(int fd, const char *pathname, uint32_t mask) {
     return watch;
 }
 
+/* EVIOCGNAME(len) / JSIOCGNAME(len): seperti kernel, salin nama paling banyak len byte (termasuk NUL) dan
+ * kembalikan jumlah byte yang disalin. Sebelumnya: strcpy tanpa batas len, asprintf yang tidak pernah di-free,
+ * dan nilai kembali 0. winebus (bus_udev.c) memakai syarat "ioctl(EVIOCGNAME) > 0" untuk mengisi nama produk,
+ * jadi dengan 0 nama perangkat evdev virtual selalu kosong. */
+static int evdev_copy_name(int event_number, unsigned op, void *argp) {
+	char name[64];
+	size_t cap = _IOC_SIZE(op);
+	int len = snprintf(name, sizeof(name), "Generic HID Gamepad %d", event_number);
+	if (!argp || cap == 0) {
+		errno = EINVAL;
+		return -1;
+	}
+	if (len < 0) len = 0;
+	if ((size_t)len >= sizeof(name)) len = sizeof(name) - 1;
+	size_t copy = (size_t)len + 1;
+	if (copy > cap) copy = cap;
+	memcpy(argp, name, copy);
+	((char *)argp)[copy - 1] = '\0';
+	return (int)copy;
+}
+
 EXPORT int ioctl(int fd, int op, ...) {
 	va_list va;
 	void *argp;
@@ -1338,12 +1359,7 @@ EXPORT int ioctl(int fd, int op, ...) {
     }
     else if (type == 0x45 && number == 0x6) {
     	Logger::log("Hooking ioctl EVIOCGNAME for event %s\n", event);
-    	char *name;
-    	
-    	asprintf(&name, "Generic HID Gamepad %d", event_number);
-    	
-    	strcpy((char *)argp, name);
-    	return 0;
+    	return evdev_copy_name(event_number, (unsigned)op, argp);
     }
     else if (type == 0x45 && number == 0x9) {
         Logger::log("Hooking ioctl EVIOCGPROP for event %s\n", event);
@@ -1468,10 +1484,7 @@ EXPORT int ioctl(int fd, int op, ...) {
     }
     else if (type == 0x6A && number == 0x13) {
     	Logger::log("Hooking ioctl JSIOCGNAME(len) for event %s\n", event);
-    	char *name;
-        asprintf(&name, "Generic HID Gamepad %d", event_number);
-    	strcpy((char *)argp, name);
-    	return 0;
+    	return evdev_copy_name(event_number, (unsigned)op, argp);
     }
     else {
     	Logger::log("Unhandled evdev ioctl, type %d number %d\n", type, number);

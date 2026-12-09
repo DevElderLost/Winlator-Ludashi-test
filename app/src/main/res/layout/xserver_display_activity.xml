@@ -11,18 +11,34 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <ScrollView
-        android:id="@+id/SidebarScrollView"
-        android:layout_width="320dp"
+    <!-- Lembar menu samping bergaya Tiny Computer: kepala Compose (judul, Stop, tab) + panel View lama di bawahnya. -->
+    <LinearLayout
+        android:id="@+id/SidebarSheet"
+        android:layout_width="360dp"
         android:layout_height="match_parent"
         android:layout_gravity="start"
-        android:background="@color/ingame_sidebar_background"
-        android:scrollbars="none"
-        android:fillViewport="true">
+        android:orientation="vertical"
+        android:clipToOutline="true"
+        android:background="@drawable/tiny_sheet_bg">
 
-        <include layout="@layout/left_sidebar" />
+        <androidx.compose.ui.platform.ComposeView
+            android:id="@+id/SidebarHeaderCompose"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
 
-    </ScrollView>
+        <ScrollView
+            android:id="@+id/SidebarScrollView"
+            android:layout_width="match_parent"
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:background="@android:color/transparent"
+            android:scrollbars="none"
+            android:fillViewport="true">
+
+            <include layout="@layout/left_sidebar" />
+
+        </ScrollView>
+    </LinearLayout>
 
     <EditText
         android:id="@+id/XRTextInput"

@@ -17,6 +17,24 @@
         <item name="colorControlActivated">#23252B</item>
     </style>
 
+    <!-- Graphite: palet Tiny Computer / DroidDeck (background, surface, surfaceVariant, line, onBackground, onSurfaceVariant, signal) -->
+    <style name="IngameSidebarTheme_Graphite">
+        <item name="ingameSidebarBackground">#0A0B0D</item>
+        <item name="ingameSidebarSurface">#121417</item>
+        <item name="ingameSidebarSurfaceVariant">#1A1D22</item>
+        <item name="ingameSidebarOnSurface">#F2F4F7</item>
+        <item name="ingameSidebarOnSurfaceVariant">#9AA3AF</item>
+        <item name="ingameSidebarPrimary">#1A9FFF</item>
+        <item name="ingameSidebarPrimaryContainer">#1A9FFF</item>
+        <item name="ingameSidebarOutline">#262A31</item>
+        <item name="android:textColorPrimary">#F2F4F7</item>
+        <item name="android:textColorSecondary">#9AA3AF</item>
+        <item name="android:colorAccent">#1A9FFF</item>
+        <item name="colorAccent">#1A9FFF</item>
+        <item name="colorControlNormal">#9AA3AF</item>
+        <item name="colorControlActivated">#1A9FFF</item>
+    </style>
+
     <style name="IngameSidebarTheme_Black">
         <item name="ingameSidebarBackground">#0A0A0D</item>
         <item name="ingameSidebarSurface">#121216</item>

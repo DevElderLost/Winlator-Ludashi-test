@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Lembar menu samping Tiny Computer: background palet Graphite 97%, bingkai 1dp, sudut kanan 22dp. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android">
+    <solid android:color="#F70A0B0D" />
+    <stroke
+        android:width="1dp"
+        android:color="#262A31" />
+    <corners
+        android:topRightRadius="22dp"
+        android:bottomRightRadius="22dp" />
+</shape>

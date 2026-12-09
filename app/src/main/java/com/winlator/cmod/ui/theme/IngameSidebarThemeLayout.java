@@ -52,15 +52,8 @@ public class IngameSidebarThemeLayout extends FrameLayout {
     }
 
     private static void applyChosenTheme(Context context) {
-        String theme = PreferenceManager.getDefaultSharedPreferences(context.getApplicationContext())
-                .getString("winlator_ui_theme", "black");
-        int overlay;
-        if ("white".equals(theme)) overlay = R.style.IngameSidebarTheme_White;
-        else if ("amoled".equals(theme)) overlay = R.style.IngameSidebarTheme_Amoled;
-        else if ("blue".equals(theme)) overlay = R.style.IngameSidebarTheme_Blue;
-        else if ("red".equals(theme)) overlay = R.style.IngameSidebarTheme_Red;
-        else if ("purple".equals(theme)) overlay = R.style.IngameSidebarTheme_Purple;
-        else overlay = R.style.IngameSidebarTheme_Black;
+        // Menu samping selalu memakai palet Graphite milik Tiny Computer (tidak mengikuti tema aplikasi).
+        int overlay = R.style.IngameSidebarTheme_Graphite;
         context.getTheme().applyStyle(overlay, true);
     }
 
@@ -75,7 +68,7 @@ public class IngameSidebarThemeLayout extends FrameLayout {
             if (legacyRoot.getChildCount() >= 3) {
                 legacyRoot.getChildAt(0).setVisibility(View.GONE);
                 legacyRoot.getChildAt(1).setVisibility(View.GONE);
-                legacyRoot.setPaddingRelative(dp(64), legacyRoot.getPaddingTop(),
+                legacyRoot.setPaddingRelative(0, legacyRoot.getPaddingTop(),
                         legacyRoot.getPaddingEnd(), legacyRoot.getPaddingBottom());
             }
         }
@@ -187,10 +180,10 @@ public class IngameSidebarThemeLayout extends FrameLayout {
         section.setTag("winz-section-" + label);
         section.setText(label);
         section.setTextColor(onSurfaceVariant);
-        section.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        section.setTypeface(Typeface.DEFAULT, Typeface.NORMAL);
-        section.setLetterSpacing(0.08f);
-        section.setAllCaps(false);
+        section.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        section.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        section.setLetterSpacing(0.125f);   // DeckGroup: 1,5sp pada 12sp
+        section.setAllCaps(true);
 
         LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -307,10 +300,11 @@ public class IngameSidebarThemeLayout extends FrameLayout {
                     new int[] { android.R.attr.state_checked },
                     new int[] { }
             };
+            // DeckToggle Tiny: trek menyala = warna sinyal, mati = surfaceVariant; kenop gelap saat menyala, abu saat mati.
             toggle.setThumbTintList(new ColorStateList(states,
-                    new int[] { primary, onSurfaceVariant }));
+                    new int[] { 0xFF03111F, onSurfaceVariant }));
             toggle.setTrackTintList(new ColorStateList(states,
-                    new int[] { primaryContainer, surfaceVariant }));
+                    new int[] { primary, surfaceVariant }));
         }
 
         if (view instanceof ViewGroup) {

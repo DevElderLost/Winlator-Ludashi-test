@@ -117,6 +117,9 @@ import com.winlator.cmod.xenvironment.XEnvironment;
 import com.winlator.cmod.xenvironment.components.ALSAServerComponent;
 import com.winlator.cmod.xenvironment.components.GuestProgramLauncherComponent;
 import com.winlator.cmod.audio.DirectSound;
+import com.winlator.cmod.ui.drawer.SidebarDrawerHeader;
+import com.winlator.cmod.ui.drawer.SidebarDrawerState;
+import com.winlator.cmod.ui.drawer.SidebarHeaderActions;
 import com.winlator.cmod.xenvironment.components.DirectSoundComponent;
 import com.winlator.cmod.xenvironment.components.PulseAudioComponent;
 import com.winlator.cmod.xenvironment.components.SysVSharedMemoryComponent;
@@ -427,7 +430,11 @@ public class XServerDisplayActivity extends AppCompatActivity {
         drawerLayout = findViewById(R.id.DrawerLayout);
         drawerLayout.setOnApplyWindowInsetsListener(
                 (view, windowInsets) -> windowInsets.replaceSystemWindowInsets(0, 0, 0, 0));
-        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_LOCKED_CLOSED);
+        // Menu samping bergaya Tiny Computer: bisa ditarik dari tepi kiri layar (slide), latar redup 45%, lebar min(360dp, 92%).
+        drawerLayout.setDrawerLockMode(DrawerLayout.LOCK_MODE_UNLOCKED, GravityCompat.START);
+        drawerLayout.setScrimColor(0x73000000);
+        drawerLayout.setDrawerElevation(0f);
+        setupSidebarSheet();
         drawerLayout.addDrawerListener(new DrawerLayout.SimpleDrawerListener() {
             @Override
             public void onDrawerOpened(View drawerView) {
@@ -1682,6 +1689,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
                     if (pauseIcon != null) pauseIcon.setImageResource(R.drawable.icon_play);
                 }
                 isPaused = !isPaused;
+                SidebarDrawerState.setPaused(isPaused);
                 drawerLayout.closeDrawers();
             });
         }
@@ -1865,6 +1873,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private void setSidebarActiveItem(int activeId) {
+        SidebarDrawerState.setSelected(activeId);
         float density = getResources().getDisplayMetrics().density;
         for (int itemId : sidebarItemIds) {
             View item = findViewById(itemId);
@@ -1937,6 +1946,37 @@ public class XServerDisplayActivity extends AppCompatActivity {
      * Mikrofon Direct Sound (port dari tiny_computer): AAudio input -> plugin ALSA tinymic di Wine, plus monitor realtime
      * (mik -> speaker). Hanya aktif bila driver audio sesi ini Direct Sound (Android).
      */
+    /** Lembar menu samping: lebar seperti Tiny (min 360dp, 92% layar) dan kepala Compose (judul, Stop, tab). */
+    private void setupSidebarSheet() {
+        View sheet = findViewById(R.id.SidebarSheet);
+        if (sheet != null) {
+            float density = getResources().getDisplayMetrics().density;
+            int screenWidth = getResources().getDisplayMetrics().widthPixels;
+            ViewGroup.LayoutParams lp = sheet.getLayoutParams();
+            lp.width = Math.min((int) (360 * density), (int) (screenWidth * 0.92f));
+            sheet.setLayoutParams(lp);
+        }
+        androidx.compose.ui.platform.ComposeView header = findViewById(R.id.SidebarHeaderCompose);
+        if (header != null) {
+            SidebarDrawerHeader.setupSidebarHeader(header, new SidebarHeaderActions() {
+                @Override public void onTab(int itemId) {
+                    View item = findViewById(itemId);
+                    if (item != null) item.performClick();
+                }
+                @Override public void onPause() {
+                    View item = findViewById(R.id.BTItemPause);
+                    if (item != null) item.performClick();
+                }
+                @Override public void onStop() {
+                    View item = findViewById(R.id.BTItemExit);
+                    if (item != null) item.performClick();
+                }
+            });
+            SidebarDrawerState.setSelected(activeSidebarItemId);
+            SidebarDrawerState.setPaused(isPaused);
+        }
+    }
+
     private boolean micUiUpdating = false;
 
     private void setSwitchSilently(Switch sw, boolean checked) {

@@ -528,9 +528,13 @@ SND_PCM_PLUGIN_DEFINE_FUNC(tinymic)
     int err = snd_pcm_ioplug_create(&t->io, name, stream, mode);
     if (err < 0) { close(t->tfd); free(t->ring); free(t); return err; }
 
-    static const unsigned access_list[] = { SND_PCM_ACCESS_RW_INTERLEAVED };
+    /* MMAP_INTERLEAVED wajib ikut didaftarkan: plug (konversi rate/channel/format) memasang lapisan konversi yang meminta
+     * akses mmap ke slave. Bila hanya RW_INTERLEAVED, snd_pcm_hw_params() selalu gagal -EINVAL untuk format yang minta
+     * konversi (mis. float/stereo/44,1 kHz dari Wine/Audacity), sehingga perangkat mik tampil tetapi tidak bisa dibuka.
+     * mmap_rw tetap 0: data mengalir lewat callback transfer. */
+    static const unsigned access_list[] = { SND_PCM_ACCESS_MMAP_INTERLEAVED, SND_PCM_ACCESS_RW_INTERLEAVED };
     static const unsigned format_list[] = { SND_PCM_FORMAT_S16_LE };
-    if ((err = snd_pcm_ioplug_set_param_list(&t->io, SND_PCM_IOPLUG_HW_ACCESS, 1, access_list)) < 0 ||
+    if ((err = snd_pcm_ioplug_set_param_list(&t->io, SND_PCM_IOPLUG_HW_ACCESS, 2, access_list)) < 0 ||
         (err = snd_pcm_ioplug_set_param_list(&t->io, SND_PCM_IOPLUG_HW_FORMAT, 1, format_list)) < 0 ||
         (err = snd_pcm_ioplug_set_param_minmax(&t->io, SND_PCM_IOPLUG_HW_CHANNELS, 1, 1)) < 0 ||
         (err = snd_pcm_ioplug_set_param_minmax(&t->io, SND_PCM_IOPLUG_HW_RATE, TM_RATE, TM_RATE)) < 0 ||

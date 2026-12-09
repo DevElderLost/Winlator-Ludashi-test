@@ -26,10 +26,12 @@ public class DirectSoundComponent extends EnvironmentComponent {
     public static final String PLUGIN_NAME = "libasound_module_pcm_tinyaudio.so";
 
     private final UnixSocketConfig socketConfig;
+    private final UnixSocketConfig micSocketConfig;
     private final int bufferMs;
 
-    public DirectSoundComponent(UnixSocketConfig socketConfig, int bufferMs) {
+    public DirectSoundComponent(UnixSocketConfig socketConfig, UnixSocketConfig micSocketConfig, int bufferMs) {
         this.socketConfig = socketConfig;
+        this.micSocketConfig = micSocketConfig;
         this.bufferMs = bufferMs;
     }
 
@@ -37,7 +39,7 @@ public class DirectSoundComponent extends EnvironmentComponent {
      * Mengekstrak plugin dan menulis asound.conf. Mengembalikan berkas konfigurasi, atau null bila Direct Sound tidak bisa
      * dipakai (asset plugin tidak ada / libdirectsound.so tidak termuat) sehingga pemanggil harus jatuh ke ALSA biasa.
      */
-    public static File prepare(Context context, String socketPath) {
+    public static File prepare(Context context, String socketPath, String micSocketPath) {
         if (!DirectSound.AVAILABLE) {
             Log.e(TAG, "libdirectsound.so tidak termuat");
             return null;
@@ -68,11 +70,27 @@ public class DirectSoundComponent extends EnvironmentComponent {
                 "    type tinyaudio",
                 "    socket \"" + socketPath + "\"",
                 "}",
-                // plug: konversi format/rate/channel otomatis. Plugin hanya untuk keluaran; membuka masukan (mikrofon) gagal
-                // dengan bersih. JANGAN memakai pcm "null": plugin null membuka /dev/full yang ditolak Android (EACCES).
-                "pcm.!default {",
+                "pcm_type.tinymic {",
+                "    lib \"" + plugin.getAbsolutePath() + "\"",
+                "}",
+                "pcm.winlator_mic_raw {",
+                "    type tinymic",
+                "    socket \"" + micSocketPath + "\"",
+                "}",
+                // plug: konversi rate/channel/format. Mik asli: S16 mono 48 kHz.
+                "pcm.winlator_mic_in {",
+                "    type plug",
+                "    slave.pcm \"winlator_mic_raw\"",
+                "}",
+                "pcm.winlator_direct_out {",
                 "    type plug",
                 "    slave.pcm \"winlator_direct_raw\"",
+                "}",
+                // JANGAN memakai pcm "null" untuk salah satu arah: plugin null membuka /dev/full yang ditolak Android (EACCES).
+                "pcm.!default {",
+                "    type asym",
+                "    playback.pcm \"winlator_direct_out\"",
+                "    capture.pcm \"winlator_mic_in\"",
                 "    hint { description \"Android Direct Sound\" }",
                 "}",
                 ""));
@@ -83,6 +101,7 @@ public class DirectSoundComponent extends EnvironmentComponent {
     public void start() {
         boolean ok = DirectSound.start(socketConfig.path, bufferMs);
         if (!ok) Log.e(TAG, "Server Direct Sound gagal dimulai di " + socketConfig.path);
+        if (!DirectSound.startMic(micSocketConfig.path)) Log.e(TAG, "Server mik gagal dimulai di " + micSocketConfig.path);
     }
 
     @Override

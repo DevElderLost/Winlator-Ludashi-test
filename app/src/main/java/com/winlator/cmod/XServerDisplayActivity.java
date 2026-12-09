@@ -116,6 +116,7 @@ import com.winlator.cmod.xenvironment.ImageFs;
 import com.winlator.cmod.xenvironment.XEnvironment;
 import com.winlator.cmod.xenvironment.components.ALSAServerComponent;
 import com.winlator.cmod.xenvironment.components.GuestProgramLauncherComponent;
+import com.winlator.cmod.audio.DirectSound;
 import com.winlator.cmod.xenvironment.components.DirectSoundComponent;
 import com.winlator.cmod.xenvironment.components.PulseAudioComponent;
 import com.winlator.cmod.xenvironment.components.SysVSharedMemoryComponent;
@@ -175,6 +176,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
     private String graphicsDriver = Container.DEFAULT_GRAPHICS_DRIVER;
     private HashMap<String, String> graphicsDriverConfig;
     private String audioDriver = Container.DEFAULT_AUDIO_DRIVER;
+    private boolean directSoundActive = false;      // true bila Direct Sound (Android) benar-benar dipakai sesi ini
+    private static final int REQUEST_RECORD_AUDIO_MIC = 0x4D1C;
+    private Switch swMicrophone, swMicMonitor;
     private String emulator = Container.DEFAULT_EMULATOR;
     private String dxwrapper = Container.DEFAULT_DXWRAPPER;
     private KeyValueSet dxwrapperConfig;
@@ -754,6 +758,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         Runnable runnable = () -> {
             setupUI();
             setupSidebarInputControls();
+            setupSidebarMicControls();
             if (controlsProfile.isEmpty()) {
 
                 simulateConfirmInputControlsDialog();
@@ -1326,7 +1331,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
         if (audioDriver.equals("direct-sound")) {
             // Direct Sound (Android): winealsa -> plugin tinyaudio -> server AAudio di aplikasi, tanpa PulseAudio.
             UnixSocketConfig directSocket = UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.DIRECT_SOUND_SERVER_PATH);
-            File directConf = DirectSoundComponent.prepare(this, directSocket.path);
+            UnixSocketConfig directMicSocket = UnixSocketConfig.createSocket(rootPath, UnixSocketConfig.DIRECT_MIC_SERVER_PATH);
+            File directConf = DirectSoundComponent.prepare(this, directSocket.path, directMicSocket.path);
             if (directConf != null) {
                 int directBufferMs = 40;
                 try {
@@ -1334,7 +1340,9 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 } catch (NumberFormatException ignored) {}
                 envVars.put("ALSA_CONFIG_PATH", directConf.getPath());
                 envVars.put("TINYAUDIO_SOCKET", directSocket.path);
-                environment.addComponent(new DirectSoundComponent(directSocket, directBufferMs));
+                envVars.put("TINYAUDIO_MIC_SOCKET", directMicSocket.path);
+                environment.addComponent(new DirectSoundComponent(directSocket, directMicSocket, directBufferMs));
+                directSoundActive = true;
             } else {
                 Log.e("XServerDisplayActivity", "Direct Sound tidak tersedia (plugin/libdirectsound hilang), pakai ALSA biasa");
                 audioDriver = "alsa";
@@ -1682,6 +1690,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         }
 
         setupSidebarInputControls();
+        setupSidebarMicControls();
 
         View btSubVibration = findViewById(R.id.BTSubVibration);
         if (btSubVibration != null) {
@@ -1917,6 +1926,65 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 return view;
             }
         };
+    }
+
+    /**
+     * Mikrofon Direct Sound (port dari tiny_computer): AAudio input -> plugin ALSA tinymic di Wine, plus monitor realtime
+     * (mik -> speaker). Hanya aktif bila driver audio sesi ini Direct Sound (Android).
+     */
+    private void setupSidebarMicControls() {
+        swMicrophone = findViewById(R.id.SWMicrophone);
+        swMicMonitor = findViewById(R.id.SWMicMonitor);
+        TextView tvMicHint = findViewById(R.id.TVMicHint);
+        if (swMicrophone == null || swMicMonitor == null) return;
+
+        swMicrophone.setOnCheckedChangeListener(null);
+        swMicMonitor.setOnCheckedChangeListener(null);
+        swMicrophone.setChecked(directSoundActive && DirectSound.micStats()[1] == 1);
+        swMicMonitor.setChecked(directSoundActive && DirectSound.micStats()[2] == 1);
+        swMicrophone.setEnabled(directSoundActive);
+        swMicMonitor.setEnabled(directSoundActive && swMicrophone.isChecked());
+        if (tvMicHint != null) {
+            tvMicHint.setText(directSoundActive
+                    ? "Monitor memutar suara mik langsung ke speaker; pakai headphone agar tidak terjadi feedback."
+                    : "Butuh driver audio \"Direct Sound (Android)\" di pengaturan container.");
+        }
+
+        swMicrophone.setOnCheckedChangeListener((button, checked) -> {
+            if (checked) {
+                if (ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                    button.setChecked(false);
+                    ActivityCompat.requestPermissions(this, new String[]{Manifest.permission.RECORD_AUDIO}, REQUEST_RECORD_AUDIO_MIC);
+                    return;
+                }
+                if (!DirectSound.setMicEnabled(true)) {
+                    button.setChecked(false);
+                    Toast.makeText(this, "Mikrofon gagal dibuka", Toast.LENGTH_SHORT).show();
+                    return;
+                }
+                swMicMonitor.setEnabled(true);
+            } else {
+                DirectSound.setMicEnabled(false);       // sekaligus mematikan monitor
+                swMicMonitor.setOnCheckedChangeListener(null);
+                swMicMonitor.setChecked(false);
+                swMicMonitor.setEnabled(false);
+            }
+        });
+        swMicMonitor.setOnCheckedChangeListener((button, checked) -> {
+            if (!DirectSound.setMicMonitor(checked) && checked) {
+                button.setChecked(false);
+                Toast.makeText(this, "Monitor mikrofon gagal dibuka", Toast.LENGTH_SHORT).show();
+            }
+        });
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode == REQUEST_RECORD_AUDIO_MIC && grantResults.length > 0
+                && grantResults[0] == PackageManager.PERMISSION_GRANTED && swMicrophone != null && directSoundActive) {
+            swMicrophone.setChecked(true);   // memicu listener: buka mik
+        }
     }
 
     private void setupSidebarHudControls() {

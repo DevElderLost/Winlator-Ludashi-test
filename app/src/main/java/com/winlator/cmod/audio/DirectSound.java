@@ -28,6 +28,12 @@ public final class DirectSound {
     private static native boolean nativeRunning();
     private static native long[] nativeStats();
 
+    private static native boolean nativeMicStart(String path);
+    private static native void nativeMicStop();
+    private static native boolean nativeMicSetEnabled(boolean on);
+    private static native boolean nativeMicSetMonitor(boolean on);
+    private static native long[] nativeMicStats();
+
     public static synchronized boolean start(String socketPath, int bufferMs) {
         if (!AVAILABLE) return false;
         if (nativeRunning()) nativeStop();
@@ -38,7 +44,32 @@ public final class DirectSound {
     }
 
     public static synchronized void stop() {
-        if (AVAILABLE && nativeRunning()) nativeStop();
+        if (!AVAILABLE) return;
+        nativeMicStop();
+        if (nativeRunning()) nativeStop();
+    }
+
+    /** Server mikrofon (soket yang disambungi plugin ALSA tinymic di Wine). */
+    public static synchronized boolean startMic(String socketPath) {
+        if (!AVAILABLE) return false;
+        boolean ok = nativeMicStart(socketPath);
+        Log.i(TAG, "startMic(" + socketPath + ") -> " + ok);
+        return ok;
+    }
+
+    /** Hidupkan/matikan perekam Android. false bila gagal (mis. izin RECORD_AUDIO belum diberikan). */
+    public static synchronized boolean setMicEnabled(boolean on) {
+        return AVAILABLE && nativeMicSetEnabled(on);
+    }
+
+    /** Monitor realtime (mik -> speaker/headphone). Hanya bisa saat mik hidup. */
+    public static synchronized boolean setMicMonitor(boolean on) {
+        return AVAILABLE && nativeMicSetMonitor(on);
+    }
+
+    /** [klien Wine tersambung, mik hidup 0/1, monitor hidup 0/1] */
+    public static long[] micStats() {
+        return AVAILABLE ? nativeMicStats() : new long[3];
     }
 
     public static boolean isRunning() {

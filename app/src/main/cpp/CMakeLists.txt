@@ -11,7 +11,7 @@ add_subdirectory(adrenotools)
 add_subdirectory(waylandcomp)
 
 # Driver audio "Direct Sound (Android)": server soket unix -> AAudio (diport dari tiny_computer).
-add_library(directsound SHARED directsound/tinyaudio_core.c directsound/directsound_jni.cpp)
+add_library(directsound SHARED directsound/tinyaudio_core.c directsound/directsound_jni.cpp directsound/directsound_mic.cpp)
 target_include_directories(directsound PRIVATE directsound)
 target_link_libraries(directsound aaudio log)
 

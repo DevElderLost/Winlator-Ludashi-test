@@ -596,6 +596,45 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
+                        android:text="Microphone"
+                        android:textColor="#0055ff"
+                        android:textSize="15sp"
+                        android:textStyle="bold" />
+                    <Switch
+                        android:id="@+id/SWMicrophone"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="Microphone"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <Switch
+                        android:id="@+id/SWMicMonitor"
+                        android:layout_width="match_parent"
+                        android:layout_height="48dp"
+                        android:text="Realtime monitoring"
+                        android:textColor="#FFFFFF"
+                        android:textSize="15sp" />
+                    <TextView
+                        android:id="@+id/TVMicHint"
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
+                        android:layout_marginTop="4dp"
+                        android:textColor="#99FFFFFF"
+                        android:textSize="12sp" />
+                </LinearLayout>
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="10dp"
+                    android:orientation="vertical"
+                    android:background="@drawable/sidebar_card"
+                    android:paddingStart="14dp"
+                    android:paddingEnd="14dp"
+                    android:paddingTop="12dp"
+                    android:paddingBottom="12dp">
+                    <TextView
+                        android:layout_width="match_parent"
+                        android:layout_height="wrap_content"
                         android:text="Touch Controls Opacity"
                         android:textColor="#0055ff"
                         android:textSize="13sp"

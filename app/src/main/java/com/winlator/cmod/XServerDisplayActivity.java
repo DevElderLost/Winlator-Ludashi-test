@@ -772,7 +772,10 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 try {
                     setupXEnvironment();
                     // directSoundActive baru diketahui setelah lingkungan siap; perbarui keterangan/status switch mik.
-                    runOnUiThread(this::setupSidebarMicControls);
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setupSidebarMicControls();
+                    });
                 } catch (PackageManager.NameNotFoundException e) {
                     throw new RuntimeException(e);
                 } catch (IllegalStateException e) {
@@ -1953,6 +1956,15 @@ public class XServerDisplayActivity extends AppCompatActivity {
     }
 
     private void setupSidebarMicControls() {
+        // UI mik hanya pelengkap: kegagalan apa pun di sini tidak boleh menjatuhkan aplikasi saat Run container.
+        try {
+            setupSidebarMicControlsImpl();
+        } catch (Throwable error) {
+            Log.e("XServerDisplayActivity", "setupSidebarMicControls gagal", error);
+        }
+    }
+
+    private void setupSidebarMicControlsImpl() {
         swMicrophone = findViewById(R.id.SWMicrophone);
         swMicMonitor = findViewById(R.id.SWMicMonitor);
         TextView tvMicHint = findViewById(R.id.TVMicHint);
@@ -1965,6 +1977,7 @@ public class XServerDisplayActivity extends AppCompatActivity {
         swMicrophone.setOnCheckedChangeListener(null);
         swMicMonitor.setOnCheckedChangeListener(null);
         long[] stats = directSoundActive ? DirectSound.micStats() : new long[3];
+        if (stats == null || stats.length < 3) stats = new long[3];
         setSwitchSilently(swMicrophone, stats[1] == 1);
         setSwitchSilently(swMicMonitor, stats[2] == 1);
         String reason = directSoundUnavailableReason();
@@ -2002,7 +2015,8 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 DirectSound.setMicMonitor(false);
                 return;
             }
-            if (!directSoundActive || DirectSound.micStats()[1] != 1) {
+            long[] micState = directSoundActive ? DirectSound.micStats() : null;
+            if (micState == null || micState.length < 3 || micState[1] != 1) {
                 setSwitchSilently(swMicMonitor, false);
                 Toast.makeText(this, "Nyalakan Microphone dulu", Toast.LENGTH_SHORT).show();
                 return;

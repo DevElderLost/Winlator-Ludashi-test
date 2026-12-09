@@ -59,17 +59,36 @@ public final class DirectSound {
 
     /** Hidupkan/matikan perekam Android. false bila gagal (mis. izin RECORD_AUDIO belum diberikan). */
     public static synchronized boolean setMicEnabled(boolean on) {
-        return AVAILABLE && nativeMicSetEnabled(on);
+        if (!AVAILABLE) return false;
+        try {
+            return nativeMicSetEnabled(on);
+        } catch (Throwable error) {
+            Log.w(TAG, "nativeMicSetEnabled gagal: " + error);
+            return false;
+        }
     }
 
     /** Monitor realtime (mik -> speaker/headphone). Hanya bisa saat mik hidup. */
     public static synchronized boolean setMicMonitor(boolean on) {
-        return AVAILABLE && nativeMicSetMonitor(on);
+        if (!AVAILABLE) return false;
+        try {
+            return nativeMicSetMonitor(on);
+        } catch (Throwable error) {
+            Log.w(TAG, "nativeMicSetMonitor gagal: " + error);
+            return false;
+        }
     }
 
     /** [klien Wine tersambung, mik hidup 0/1, monitor hidup 0/1] */
     public static long[] micStats() {
-        return AVAILABLE ? nativeMicStats() : new long[3];
+        if (!AVAILABLE) return new long[3];
+        try {
+            long[] stats = nativeMicStats();
+            return stats != null && stats.length >= 3 ? stats : new long[3];
+        } catch (Throwable error) {
+            Log.w(TAG, "micStats gagal: " + error);
+            return new long[3];
+        }
     }
 
     public static boolean isRunning() {

@@ -1256,12 +1256,24 @@ public class XServerDisplayActivity extends AppCompatActivity {
             if (tmpEntries != null) {
                 for (File entry : tmpEntries) {
                     String entryName = entry.getName();
-                    if (entryName.startsWith("wayland-") || entryName.equals("keymap.xkb") || entryName.equals("test-input")) continue;
+                    if (entryName.startsWith("wayland-") || entryName.equals("keymap.xkb") || entryName.equals("test-input")
+                            || entryName.equals(com.winlator.cmod.core.WaylandDebugSwitches.FILE_NO_ZERO_COPY)
+                            || entryName.equals(com.winlator.cmod.core.WaylandDebugSwitches.FILE_SYNC_PRESENT)) continue;
                     FileUtils.delete(entry);
                 }
             }
         } else {
             FileUtils.clear(imageFs.getTmpDir());
+        }
+
+        if (isWaylandEnabled()) {
+            // Sakelar A/B kompositor Wayland (container, ditimpa shortcut). Dipasang SETELAH usr/tmp dikosongkan.
+            String noZcBase = container != null ? container.getExtra(com.winlator.cmod.core.WaylandDebugSwitches.KEY_NO_ZERO_COPY, "0") : "0";
+            String syncBase = container != null ? container.getExtra(com.winlator.cmod.core.WaylandDebugSwitches.KEY_SYNC_PRESENT, "0") : "0";
+            String noZc = shortcut != null ? shortcut.getExtra(com.winlator.cmod.core.WaylandDebugSwitches.KEY_NO_ZERO_COPY, noZcBase) : noZcBase;
+            String sync = shortcut != null ? shortcut.getExtra(com.winlator.cmod.core.WaylandDebugSwitches.KEY_SYNC_PRESENT, syncBase) : syncBase;
+            com.winlator.cmod.core.WaylandDebugSwitches.apply(imageFs.getTmpDir(),
+                    com.winlator.cmod.core.WaylandDebugSwitches.isOn(noZc), com.winlator.cmod.core.WaylandDebugSwitches.isOn(sync));
         }
 
         guestProgramLauncherComponent = new GuestProgramLauncherComponent(

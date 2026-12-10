@@ -149,6 +149,7 @@ void vkp_perf_take(struct vkp_perf *out);
  * holds a replaced buffer's release back (vkp_serial_done). Serials count submitted frames from 1. */
 #define VKP_RING 3
 void vkp_ring_poll(void);                /* reap finished frames (never blocks) */
+void vkp_set_sync_present(int on);       /* the "Sync Present" switch: 1 = no frame ring, any thread, takes effect on the next scene */
 int vkp_ring_full(void);                 /* 1 = no free slot: skip this scene, the next tick tries again */
 uint64_t vkp_serial_submitted(void);     /* serial of the newest frame handed to the GPU (0 = none yet) */
 uint64_t vkp_serial_done(void);          /* every frame up to this serial has finished on the GPU */

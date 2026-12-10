@@ -65,6 +65,8 @@ static uint64_t g_rserial[VKP_RING];
 static uint64_t g_serial_next = 1;       /* serial the next ring/legacy frame takes */
 static uint64_t g_serial_done;           /* every serial up to this one has finished */
 static int g_ring_enabled = 1;           /* off with the file $XDG_RUNTIME_DIR/sync-present (A/B, safe fallback) */
+static volatile int g_sync_present;      /* the "Sync Present" switch (live): every scene waits for the GPU, as before the ring */
+#define RING_ON() (g_ring_enabled && !g_sync_present)
 /* Images whose owner let go while a frame that may read them was still on the GPU. */
 struct deferred_img { struct vkp_image *img; uint64_t serial; struct deferred_img *next; };
 static struct deferred_img *g_deferred;
@@ -228,10 +230,15 @@ static void ring_all_done(void) {
 }
 
 void vkp_ring_poll(void) { ring_poll_impl(); }
+void vkp_set_sync_present(int on) {
+    g_sync_present = on ? 1 : 0;
+    droiddeck_log("gpu", "sync present %s: %s", on ? "on" : "off",
+               on ? "every scene waits for the GPU, one at a time (no frame ring)" : "plain scenes go through the frame ring");
+}
 int vkp_ring_full(void) {
     static int64_t full_since_ns;
     ring_poll_impl();
-    if (!g_ring_enabled || g_dev_state != 1) return 0;
+    if (!RING_ON() || g_dev_state != 1) return 0;
     for (int i = 0; i < VKP_RING; i++) if (!g_rserial[i]) { full_since_ns = 0; return 0; }
     g_perf.ring_full++;
     /* A GPU that never finishes would keep every scene skipped for good: after 2 s of "full" wait for it
@@ -1892,7 +1899,7 @@ static int render_impl(int scene_w, int scene_h, const struct vkp_draw *draws, i
      * (no effects chain, frame generation, soft stretch, HDR pass, nor an alpha-blended draw - those keep
      * per-frame resources of their own and run one at a time, as before). Such a scene is submitted and
      * presented without waiting for the GPU. */
-    int use_ring = g_ring_enabled && !g_plain_frame && !hf && !vkp_effects_active() &&
+    int use_ring = RING_ON() && !g_plain_frame && !hf && !vkp_effects_active() &&
                    !vkp_framegen_active() && !vkp_soft_stretch_active();
     for (int i = 0; use_ring && i < n; i++)
         if (draws[i].blend) use_ring = 0;

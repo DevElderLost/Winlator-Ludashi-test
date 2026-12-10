@@ -374,6 +374,13 @@ Java_com_droiddeck_launcher_wayland_WaylandCompositor_nativeSetZeroCopy(JNIEnv *
     __android_log_print(ANDROID_LOG_INFO, TAG, "zero-copy layer mode %s%s", on ? "on" : "off", live ? " (live)" : "");
 }
 
+/* "Sync Present" switch: 1 = no frame ring (every scene waits for the GPU), 0 = the ring. Any thread, any time. */
+JNIEXPORT void JNICALL
+Java_com_droiddeck_launcher_wayland_WaylandCompositor_nativeSetSyncPresent(JNIEnv *env, jclass clazz, jboolean on) {
+    (void)env; (void)clazz;
+    vkp_set_sync_present(on == JNI_TRUE);
+}
+
 /* Milliseconds since the compositor last put a game frame on the layer without a copy; -1 = never
  * this session. The drawer's status line ("switching..." until the frames arrive / stop). */
 JNIEXPORT jint JNICALL

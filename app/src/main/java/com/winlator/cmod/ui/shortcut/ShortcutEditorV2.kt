@@ -177,6 +177,12 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     var displayServer by mutableStateOf(
         com.winlator.cmod.ui.DisplayServerMode.label(shortcut.getExtra("displayServer", container.getExtra("displayServer", "java")))
     )
+    var waylandNoZeroCopy by mutableStateOf(
+        shortcut.getExtra("waylandNoZeroCopy", container.getExtra("waylandNoZeroCopy", "0")) == "1"
+    )
+    var waylandSyncPresent by mutableStateOf(
+        shortcut.getExtra("waylandSyncPresent", container.getExtra("waylandSyncPresent", "0")) == "1"
+    )
     var renderer by mutableStateOf(if (shortcut.getUseOldDisplay()) "Old Display" else if (shortcut.getUseDisplayX()) "DisplayX" else if (shortcut.getRendererNative()) "EGL" else "Vulkan")
     var oldDisplayDirectRendering by mutableStateOf(shortcut.getOldDisplayDirectRendering())
     var oldDisplayForceFullscreen by mutableStateOf(shortcut.getOldDisplayForceFullscreen())
@@ -986,6 +992,18 @@ private fun ShortcutCategoryV2(
                     listOf("X11", "Wayland")) {
                     s.displayServer = it
                     s.extra("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(it))
+                }
+                if (s.displayServer == com.winlator.cmod.ui.DisplayServerMode.WAYLAND) {
+                    SettingsDivider()
+                    SettingToggle("Wayland: No Zero-Copy", s.waylandNoZeroCopy) {
+                        s.waylandNoZeroCopy = it
+                        s.extra("waylandNoZeroCopy", if (it) "1" else "0")
+                    }
+                    SettingsDivider()
+                    SettingToggle("Wayland: Sync Present (no frame ring)", s.waylandSyncPresent) {
+                        s.waylandSyncPresent = it
+                        s.extra("waylandSyncPresent", if (it) "1" else "0")
+                    }
                 }
                 SettingsDivider()
                 SettingChoice("Renderer", s.renderer, listOf("Vulkan", "EGL", "DisplayX", "Old Display")) {

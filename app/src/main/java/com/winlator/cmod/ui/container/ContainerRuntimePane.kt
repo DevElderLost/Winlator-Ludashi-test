@@ -60,6 +60,12 @@ internal fun ContainerRuntimePane(
     var displayServer by remember(containerId) {
         mutableStateOf(com.winlator.cmod.ui.DisplayServerMode.label(container.getExtra("displayServer", "java")))
     }
+    var waylandNoZeroCopy by remember(containerId) {
+        mutableStateOf(container.getExtra("waylandNoZeroCopy", "0") == "1")
+    }
+    var waylandSyncPresent by remember(containerId) {
+        mutableStateOf(container.getExtra("waylandSyncPresent", "0") == "1")
+    }
     var renderer by remember { mutableStateOf(if (container.isRendererNative()) "EGL" else "Vulkan") }
     var screen by remember { mutableStateOf(normalizeResolution(container.getScreenSize())) }
     var screenChoice by remember {
@@ -167,6 +173,20 @@ internal fun ContainerRuntimePane(
                     displayServer = it
                     container.putExtra("displayServer", com.winlator.cmod.ui.DisplayServerMode.extra(it))
                     container.saveData()
+                }
+                if (displayServer == com.winlator.cmod.ui.DisplayServerMode.WAYLAND) {
+                    SettingsDivider()
+                    SettingToggle("Wayland: No Zero-Copy", waylandNoZeroCopy) {
+                        waylandNoZeroCopy = it
+                        container.putExtra("waylandNoZeroCopy", if (it) "1" else "0")
+                        container.saveData()
+                    }
+                    SettingsDivider()
+                    SettingToggle("Wayland: Sync Present (no frame ring)", waylandSyncPresent) {
+                        waylandSyncPresent = it
+                        container.putExtra("waylandSyncPresent", if (it) "1" else "0")
+                        container.saveData()
+                    }
                 }
                 SettingsDivider()
                 SettingChoice("Renderer", renderer, listOf("Vulkan", "EGL")) {

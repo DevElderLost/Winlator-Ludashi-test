@@ -252,6 +252,7 @@ struct layer_state {
 struct surface {
     struct wl_resource *resource;
     struct wl_list link;                    /* g_surfaces */
+    int64_t last_commit_ns;                 /* previous new frame this surface committed (pacing line) */
 
     /* Pending state, applied on commit. */
     struct wl_resource *pending_buffer;
@@ -415,6 +416,40 @@ static struct {
     unsigned releases, releases_held;        /* wl_buffer.release after a replacement; held = 1 ms or more */
     int64_t release_ns, release_max_ns;      /* replaced (or taken off the layer) -> released to the game */
 } g_perf;
+
+/* The `pacing` line (on_stats_timer) and the `hitch` lines: evidence for judder ("frames jumping") that the
+ * averages of the perf line hide. Three suspects are told apart by it:
+ *  - the vsync ticks (UI/Choreographer side): how long after their refresh they reached this thread, and
+ *    how many refreshes went by with no tick at all;
+ *  - this thread: scenes that took longer than a refresh, and the gap between consecutive scenes in refreshes
+ *    (a steady game shows one number; a mix of 1 and 2 is the judder);
+ *  - the game: the spread of the interval between its own frame commits (steady commits + uneven scenes =
+ *    the compositor's fault, uneven commits = the game's). Compositor thread only. */
+static struct {
+    unsigned ticks;                          /* ticks that carried a usable frame time */
+    int64_t lat_sum, lat_max;                /* tick reached this thread: now - its vsync time */
+    unsigned late4, late8;                   /* ... more than 4 ms / 8 ms after it */
+    unsigned missed;                         /* refreshes that went by with no tick */
+    int64_t gap_max;                         /* longest tick-to-tick gap */
+    unsigned scene_gap[4];                   /* scene-to-scene gap in refreshes: 1, 2, 3, 4 or more */
+    unsigned overruns;                       /* scenes that took longer than a refresh */
+    unsigned commits;                        /* new game frames committed */
+    double cdt_sum, cdt_sq;                  /* commit interval, ms: sum, sum of squares */
+    int64_t cdt_max;
+    unsigned cslow;                          /* commit intervals over 1.5x their running average */
+    unsigned hitches_logged;                 /* hitch lines in this 10 s window (capped) */
+} g_pace;
+static int64_t g_pace_prev_frame_ns;         /* previous tick's vsync time (survives the 10 s reset) */
+static int64_t g_pace_prev_scene_ns;         /* vsync time of the previous scene's tick */
+static double g_pace_cdt_avg_ms;             /* running average of the commit interval */
+#define PACE_HITCH_CAP 10
+/* Square root by Newton's method: the pacing line needs one standard deviation, not a dependency on libm. */
+static double pace_sqrt(double v) {
+    if (v <= 0.0) return 0.0;
+    double x = v > 1.0 ? v : 1.0;
+    for (int i = 0; i < 40; i++) x = 0.5 * (x + v / x);
+    return x;
+}
 
 static void schedule_render(void);
 
@@ -923,7 +958,23 @@ static void take_dmabuf(struct surface *s, struct dmabuf_buffer *b, struct wl_re
     s->buf_h = b->height;
     s->buf_alpha = (b->format & 0xff) == 'A';
     s->has_content = b->img != NULL;
-    if (!repeat) g_stat_dmabuf++;
+    if (!repeat) {
+        g_stat_dmabuf++;
+        const int64_t cn = now_ns();
+        if (s->last_commit_ns) {
+            const int64_t dt = cn - s->last_commit_ns;
+            if (dt > 0 && dt < 1000000000LL) { /* a pause longer than a second is not cadence */
+                const double ms = (double)dt / 1e6;
+                g_pace.commits++;
+                g_pace.cdt_sum += ms;
+                g_pace.cdt_sq += ms * ms;
+                if (dt > g_pace.cdt_max) g_pace.cdt_max = dt;
+                if (g_pace_cdt_avg_ms > 0.0 && ms > g_pace_cdt_avg_ms * 1.5) g_pace.cslow++;
+                g_pace_cdt_avg_ms = g_pace_cdt_avg_ms > 0.0 ? g_pace_cdt_avg_ms * 0.9 + ms * 0.1 : ms;
+            }
+        }
+        s->last_commit_ns = cn;
+    }
     const int announced_now = !s->announced_vulkan;
     if (!s->announced_vulkan) {
         char name[160];
@@ -3161,6 +3212,16 @@ static void render_scene(void) {
     if (rendered) {
         int64_t t = presented_ns(t_scene);
         g_stat_frames++;
+        /* Gap to the previous scene in refreshes, only for scenes a tick started (not timer renders). */
+        if (g_tick_vsync_ns && t_scene - g_last_vsync_ns < (int64_t)nominal_refresh_ns()) {
+            if (g_pace_prev_scene_ns && g_tick_vsync_ns > g_pace_prev_scene_ns) {
+                const int64_t refresh = (int64_t)nominal_refresh_ns();
+                int64_t k = (g_tick_vsync_ns - g_pace_prev_scene_ns + refresh / 2) / refresh;
+                if (k < 1) k = 1;
+                g_pace.scene_gap[k > 4 ? 3 : (int)k - 1]++;
+            }
+            g_pace_prev_scene_ns = g_tick_vsync_ns;
+        }
         /* A surface outside the scene (role-less, not placed yet, a hidden helper window such
          * as wined3d's device window) was not shown, so its feedback is discarded rather than
          * left pending: a FIFO present waits on it, and a client blocked there never commits
@@ -3186,6 +3247,15 @@ static void render_scene(void) {
     const int64_t scene_ns = now_ns() - t_scene;
     g_perf.scene_ns += scene_ns;
     if (scene_ns > g_perf.scene_max_ns) g_perf.scene_max_ns = scene_ns;
+    if (scene_ns > (int64_t)nominal_refresh_ns()) {
+        g_pace.overruns++;
+        if (g_pace.hitches_logged < PACE_HITCH_CAP) {
+            g_pace.hitches_logged++;
+            droiddeck_log("hitch", "a scene took %.1f ms to draw and present (a refresh is %.1f ms): "
+                       "the compositor thread, the GPU or the swapchain made a refresh late",
+                       (double)scene_ns / 1e6, (double)nominal_refresh_ns() / 1e6);
+        }
+    }
 }
 
 static int on_fallback_timer(void *data) {
@@ -3226,6 +3296,27 @@ static void on_vsync(int64_t frame_time_ns) {
     if (frame_time_ns && frame_time_ns == g_tick_vsync_ns) return;
     int64_t now = now_ns();
     g_perf.ticks++;
+    if (frame_time_ns > 0 && now - frame_time_ns >= 0 && now - frame_time_ns < 1000000000LL) {
+        const int64_t lat = now - frame_time_ns;
+        const int64_t refresh = (int64_t)nominal_refresh_ns();
+        g_pace.ticks++;
+        g_pace.lat_sum += lat;
+        if (lat > g_pace.lat_max) g_pace.lat_max = lat;
+        if (lat > 4000000LL) g_pace.late4++;
+        if (lat > 8000000LL) g_pace.late8++;
+        if (g_pace_prev_frame_ns && frame_time_ns > g_pace_prev_frame_ns) {
+            const int64_t gap = frame_time_ns - g_pace_prev_frame_ns;
+            if (gap > g_pace.gap_max) g_pace.gap_max = gap;
+            if (gap * 2 > refresh * 3 && gap < 1000000000LL) /* more than 1.5 refreshes */
+                g_pace.missed += (unsigned)((gap + refresh / 2) / refresh) - 1;
+        }
+        g_pace_prev_frame_ns = frame_time_ns;
+        if ((lat > 6000000LL) && g_pace.hitches_logged < PACE_HITCH_CAP) {
+            g_pace.hitches_logged++;
+            droiddeck_log("hitch", "a vsync tick reached the compositor %.1f ms after its refresh (refresh %.1f ms): "
+                       "the UI/Choreographer thread or this thread was busy", (double)lat / 1e6, (double)refresh / 1e6);
+        }
+    }
     if (g_last_vsync_ns) {
         int64_t d = now - g_last_vsync_ns;
         if (d > 3000000LL && d < 40000000LL) g_refresh_ns = (g_refresh_ns * 7 + d) / 8;
@@ -4759,6 +4850,23 @@ static int on_stats_timer(void *data) {
 #undef PERF_MS
         memset(&g_perf, 0, sizeof(g_perf));
     }
+    /* The pacing line: how steady the picture is (see g_pace). Only while something is being drawn. */
+    if (g_pace.ticks || g_pace.commits) {
+        const double nominal_ms = (double)nominal_refresh_ns() / 1e6;
+        const double cavg = g_pace.commits ? g_pace.cdt_sum / g_pace.commits : 0.0;
+        double cvar = g_pace.commits ? g_pace.cdt_sq / g_pace.commits - cavg * cavg : 0.0;
+        if (cvar < 0.0) cvar = 0.0;
+        droiddeck_log("pacing", "last 10 s: refresh %.2f ms (measured %.2f) | tick lateness avg %.2f / max %.2f ms "
+                   "(%u over 4 ms, %u over 8 ms) | %u refreshes without a tick, longest tick gap %.1f ms | "
+                   "scene gap in refreshes 1:%u 2:%u 3:%u 4+:%u | %u scenes slower than a refresh | "
+                   "game commits %u, interval avg %.1f +- %.1f / max %.1f ms (%u over 1.5x the average)",
+                   nominal_ms, (double)g_refresh_ns / 1e6,
+                   g_pace.ticks ? (double)g_pace.lat_sum / 1e6 / g_pace.ticks : 0.0, (double)g_pace.lat_max / 1e6,
+                   g_pace.late4, g_pace.late8, g_pace.missed, (double)g_pace.gap_max / 1e6,
+                   g_pace.scene_gap[0], g_pace.scene_gap[1], g_pace.scene_gap[2], g_pace.scene_gap[3],
+                   g_pace.overruns, g_pace.commits, cavg, pace_sqrt(cvar), (double)g_pace.cdt_max / 1e6, g_pace.cslow);
+    }
+    memset(&g_pace, 0, sizeof(g_pace));
     g_stat_frames = g_stat_dmabuf = g_stat_shm = 0;
     droiddeck_color_stats_tick(); /* HDR evidence for the same window (nothing when the HDR gate is closed) */
     /* A program that asked for dma-buf feedback (EGL's GPU path does, first thing) but has drawn

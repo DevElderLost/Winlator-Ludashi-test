@@ -366,7 +366,7 @@ volatile int g_hide_shell;
 /* Experimental layer mode (DROIDDECK_WAYLAND_ZERO_COPY=1 in the container's environment): a single
  * fullscreen window is shown on its own Android layer (sc_layer.c) instead of being blitted into the
  * screen swapchain. Set from the app before the compositor starts; read per frame. */
-volatile int g_zero_copy;
+volatile int g_zero_copy = 1; /* on from launch; the file $XDG_RUNTIME_DIR/no-zero-copy turns it off (A/B) */
 static int g_zero_copy_paused;        /* effects hold the layer path off (render_scene) */
 static int g_zero_copy_fx_skip_said;
 
@@ -395,6 +395,7 @@ struct pending_release {
     struct surface *surface;                /* NULL once the surface is gone */
     int64_t at_ns;
     int64_t since_ns;                       /* when the compositor let go of it (the perf line) */
+    uint64_t need_serial;                   /* a frame on the GPU may still read it: held until this serial is done */
     struct wl_list link;
 };
 static struct wl_list g_pending_releases;
@@ -494,8 +495,13 @@ static void arm_release_timer(void) {
     struct pending_release *pr;
     int64_t earliest = 0;
     if (g_release_timer_fd < 0) return;
-    wl_list_for_each(pr, &g_pending_releases, link)
-        if (!earliest || pr->at_ns < earliest) earliest = pr->at_ns;
+    const uint64_t done = vkp_serial_done();
+    const int64_t soon = now_ns() + 1000000; /* a buffer the GPU may still read: look again in 1 ms */
+    wl_list_for_each(pr, &g_pending_releases, link) {
+        int64_t at = pr->at_ns;
+        if (pr->need_serial > done && at < soon) at = soon;
+        if (!earliest || at < earliest) earliest = at;
+    }
     struct itimerspec its = {0};
     if (earliest) { its.it_value.tv_sec = earliest / 1000000000LL; its.it_value.tv_nsec = earliest % 1000000000LL; }
     timerfd_settime(g_release_timer_fd, TFD_TIMER_ABSTIME, &its, NULL);
@@ -506,8 +512,10 @@ static int on_release_timer(int fd, uint32_t mask, void *data) {
     uint64_t expirations;
     int64_t now = now_ns() + 300000; /* anything due within 0.3 ms goes now */
     if (read(fd, &expirations, sizeof(expirations)) < 0 && errno != EAGAIN) return 0;
+    vkp_ring_poll();
+    const uint64_t done = vkp_serial_done();
     wl_list_for_each_safe(pr, tmp, &g_pending_releases, link) {
-        if (pr->at_ns <= now) {
+        if (pr->at_ns <= now && pr->need_serial <= done) {
             wl_buffer_send_release(pr->buffer);
             perf_note_release(pr->since_ns);
             pending_release_free(pr);
@@ -550,6 +558,7 @@ static void release_buffer(struct surface *s, struct wl_resource *buffer, int64_
     pr->surface = s;
     pr->at_ns = at;
     pr->since_ns = since_ns;
+    pr->need_serial = vkp_serial_submitted(); /* the frames on the GPU now may be reading this buffer */
     pr->destroy.notify = on_pending_release_buffer_destroyed;
     wl_resource_add_destroy_listener(buffer, &pr->destroy);
     wl_list_insert(g_pending_releases.prev, &pr->link);
@@ -3011,6 +3020,13 @@ static void render_scene(void) {
     struct draw_list dl = {0};
     struct surface *s;
     int w, h;
+    /* Every ring slot is still on the GPU (it is shared with the game): draw nothing now and look again on
+     * the next tick - the compositor thread keeps serving clients, input and ticks instead of waiting. */
+    if (vkp_ring_full()) {
+        g_dirty = 1;
+        schedule_render();
+        return;
+    }
     const int64_t t_scene = now_ns();
     int copy = 0; /* this scene went through the screen swapchain (the perf line's "copy") */
 
@@ -4838,7 +4854,8 @@ static int on_stats_timer(void *data) {
             droiddeck_log("perf", "last 10 s: %u ticks, %u scenes, %u on screen (copy %u, zero-copy %u, layer copy %u) | "
                        "render_scene %.2f/%.2f ms | base %u black kept, %u presented | acquire %.2f/%.2f ms | "
                        "present %.2f/%.2f ms (%u) | fence wait %.2f/%.2f ms (%u, %u GPU release waits) | "
-                       "release %.2f/%.2f ms (%u, %u held) | %u pool drops",
+                       "release %.2f/%.2f ms (%u, %u held) | %u pool drops | "
+                       "ring %u frames, avg depth %.1f, %u ticks skipped (full)",
                        g_perf.ticks, g_perf.scenes, g_stat_frames, g_perf.copy_scenes, zero_copy, layer_frames,
                        PERF_MS(g_perf.scene_ns, g_perf.scenes), (double)g_perf.scene_max_ns / 1e6,
                        vp.base_kept, vp.base_presents,
@@ -4846,7 +4863,8 @@ static int on_stats_timer(void *data) {
                        PERF_MS(vp.present_ns, vp.presents), (double)vp.present_max_ns / 1e6, vp.presents,
                        PERF_MS(vp.wait_ns, vp.waits), (double)vp.wait_max_ns / 1e6, vp.waits, vp.gpu_release_waits,
                        PERF_MS(g_perf.release_ns, g_perf.releases), (double)g_perf.release_max_ns / 1e6,
-                       g_perf.releases, g_perf.releases_held, drops);
+                       g_perf.releases, g_perf.releases_held, drops,
+                       vp.ring_frames, vp.ring_frames ? (double)vp.ring_depth_sum / vp.ring_frames : 0.0, vp.ring_full);
 #undef PERF_MS
         memset(&g_perf, 0, sizeof(g_perf));
     }
@@ -4991,6 +5009,10 @@ int droiddeck_wayland_run(void) {
     const char *rt = getenv("XDG_RUNTIME_DIR");
     if (rt && *rt) {
         char p[512];
+        snprintf(p, sizeof(p), "%s/no-zero-copy", rt);
+        if (access(p, F_OK) == 0) g_zero_copy = 0;
+        droiddeck_log("layer", "zero-copy presentation %s at launch%s", g_zero_copy ? "on" : "off",
+                   g_zero_copy ? "" : " (the file no-zero-copy exists in the runtime directory)");
         snprintf(p, sizeof(p), "%s/wayland-0", rt);      unlink(p);
         snprintf(p, sizeof(p), "%s/wayland-0.lock", rt); unlink(p);
     }

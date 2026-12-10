@@ -358,6 +358,8 @@ Java_com_droiddeck_launcher_wayland_WaylandCompositor_nativeVsync(JNIEnv *env, j
 JNIEXPORT void JNICALL
 Java_com_droiddeck_launcher_wayland_WaylandCompositor_nativeSetHideShell(JNIEnv *env, jclass clazz, jboolean hide) {
     g_hide_shell = hide ? 1 : 0;
+    __android_log_print(ANDROID_LOG_INFO, TAG, "hide shell %s (explorer.exe's windows and the wallpaper %s drawn)",
+                        hide ? "on" : "off", hide ? "are not" : "are");
 }
 
 /* Zero-copy layer mode (DROIDDECK_WAYLAND_ZERO_COPY=1 at launch, the drawer's switch live): one fullscreen

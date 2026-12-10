@@ -318,7 +318,26 @@ public final class WaylandView extends XServerRendererView implements SurfaceHol
     @Override public void setScreenOffsetYRelativeToCursor(boolean r) {}
     @Override public void setMagnifierZoom(float z) { zoom = Float.isFinite(z) ? Math.max(1f, Math.min(3f, z)) : 1f; }
     @Override public float getMagnifierZoom() { return zoom; }
-    @Override public void setUnviewableWMClasses(String... classes) {}
+    /**
+     * The X11 renderers skip every window whose WM class contains one of these names; XServerDisplayActivity
+     * passes "explorer.exe" for a game launched from a Shortcut, so only the game's own window is drawn - no
+     * desktop wallpaper, no taskbar. Wayland has no WM class: the compositor tells Wine's shell by the
+     * client's process name (explorer.exe) and, with the hide switch on, draws none of its windows nor the
+     * wallpaper (compositor.c, g_hide_shell). An empty list (or none naming explorer.exe) shows the shell again.
+     */
+    @Override public void setUnviewableWMClasses(String... classes) {
+        boolean hide = false;
+        if (classes != null) {
+            for (String c : classes) {
+                if (c != null && c.contains("explorer.exe")) { hide = true; break; }
+            }
+        }
+        try {
+            WaylandCompositor.nativeSetHideShell(hide);
+        } catch (UnsatisfiedLinkError e) {
+            android.util.Log.w("WaylandView", "nativeSetHideShell unavailable: " + e.getMessage());
+        }
+    }
     @Override public void addDirectContent(int w, Drawable d, GPUImage i) {}
     @Override public void nativeRemoveDirectContent(int w, int p) {}
     @Override public void nativeSetCompositeRedirected(int w, boolean r) {}

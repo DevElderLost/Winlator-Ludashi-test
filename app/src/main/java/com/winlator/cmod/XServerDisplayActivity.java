@@ -1242,6 +1242,18 @@ public class XServerDisplayActivity extends AppCompatActivity {
                 envVars.put("XDG_RUNTIME_DIR", imageFs.getTmpDir().getPath());
                 envVars.put("DISPLAY", "");
                 envVars.put("XKB_CONFIG_ROOT", ensureXkbRegistry(imageFs.getRootDir()));
+                // Kernel perangkat tanpa ioctl sinkronisasi dma-buf (EXPORT/IMPORT_SYNC_FILE -> ENOTTY): kompositor tidak
+                // tahu kapan GPU game selesai menggambar sebuah buffer, jadi frame bisa tampil setengah jadi (berkedip
+                // dengan warna game, isi frame lama). WSI wrapper menunggu frame selesai sebelum menyerahkannya bila
+                // MESA_VK_WSI_DEBUG memuat "forcesync" (opsi "Sync Frame" di pengaturan graphics). Untuk sesi Wayland native
+                // dinyalakan otomatis; matikan dengan extra "waylandForceSync"=0 (container/shortcut).
+                String forceSyncBase = container != null ? container.getExtra("waylandForceSync", "1") : "1";
+                String forceSyncOpt = shortcut != null ? shortcut.getExtra("waylandForceSync", forceSyncBase) : forceSyncBase;
+                if (!"0".equals(forceSyncOpt)) {
+                    String wsiDebug = envVars.has("MESA_VK_WSI_DEBUG") ? envVars.get("MESA_VK_WSI_DEBUG") : "";
+                    if (!java.util.Arrays.asList(wsiDebug.split(",")).contains("forcesync"))
+                        envVars.put("MESA_VK_WSI_DEBUG", wsiDebug.isEmpty() ? "forcesync" : wsiDebug + ",forcesync");
+                }
             } else {
                 // Xwayland: DRI3/Present terdaftar tetapi present Vulkan via jalur DRI3 macet (0 GPU frames from games).
                 // Paksa WSI X11 milik wrapper ke jalur software (xcb_put_image, tanpa MIT-SHM/DRI3). Lebih lambat,

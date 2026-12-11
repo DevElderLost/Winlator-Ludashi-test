@@ -2832,6 +2832,18 @@ public class XServerDisplayActivity extends AppCompatActivity {
 
     private void applyOpenGLDriverEnvVars() {
         boolean freedreno = "freedreno".equals(getSelectedOpenGLDriver());
+        if (freedreno && isNativeWaylandSession()) {
+            // Sesi Wayland native: OpenGL lewat Mesa EGL milik paket Proton (libEGL.so.1, platform Wayland) yang
+            // hanya membawa Zink + kopper. Freedreno (kgsl) di EGL Wayland butuh DRM render node yang tidak ada di
+            // HP retail; dengan MESA_LOADER_DRIVER_OVERRIDE=kgsl eglInitialize gagal -> 0 pixel format -> program
+            // OpenGL melapor tidak ada OpenGL. Paksa Zink.
+            Log.w("XServerDisplayActivity", "Wayland native: driver OpenGL freedreno tidak didukung EGL Wayland, memakai zink");
+            freedreno = false;
+        }
+        if (isNativeWaylandSession()) {
+            envVars.put("EGL_PLATFORM", "wayland");
+            ensureVulkanLoaderSoname1();
+        }
 
         envVars.put("GALLIUM_DRIVER", freedreno ? "freedreno" : "zink");
         envVars.put("MESA_LOADER_DRIVER_OVERRIDE", freedreno ? "kgsl" : "zink");
@@ -2850,6 +2862,28 @@ public class XServerDisplayActivity extends AppCompatActivity {
             }
             if (!envVars.has("ZINK_DESCRIPTORS")) envVars.put("ZINK_DESCRIPTORS", "lazy");
             if (!envVars.has("ZINK_DEBUG")) envVars.put("ZINK_DEBUG", "compact");
+        }
+    }
+
+    /**
+     * Zink dari Mesa EGL (build gaya Linux di atas bionic) membuka loader Vulkan dengan nama "libvulkan.so.1",
+     * sedangkan loader Khronos di imagefs (yang membaca VK_ICD_FILENAMES -> wrapper Wayland) bernama libvulkan.so.
+     * Tanpa .so.1 Zink tidak menemukan perangkat Vulkan dan EGL gagal. Buat symlink bila belum ada.
+     */
+    private void ensureVulkanLoaderSoname1() {
+        try {
+            File libDir = new File(imageFs.getRootDir(), "usr/lib");
+            File loader = new File(libDir, "libvulkan.so");
+            File soname1 = new File(libDir, "libvulkan.so.1");
+            if (!loader.exists()) {
+                Log.w("XServerDisplayActivity", "Wayland native: " + loader + " tidak ada, Zink akan mencari libvulkan.so.1 sendiri");
+                return;
+            }
+            if (soname1.exists()) return;
+            java.nio.file.Files.createSymbolicLink(soname1.toPath(), java.nio.file.Paths.get("libvulkan.so"));
+            Log.d("XServerDisplayActivity", "Wayland native: symlink " + soname1 + " -> libvulkan.so untuk Zink");
+        } catch (Exception e) {
+            Log.e("XServerDisplayActivity", "Wayland native: gagal membuat libvulkan.so.1", e);
         }
     }
 

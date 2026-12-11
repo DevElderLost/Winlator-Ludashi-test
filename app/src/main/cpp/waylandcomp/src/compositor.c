@@ -1266,6 +1266,25 @@ static void surface_hold_idle(struct surface *s, struct wl_resource *buffer) {
     struct wl_shm_buffer *shm = db ? NULL : wl_shm_buffer_get(buffer);
     int64_t px = db ? (int64_t)db->width * db->height
                : shm ? (int64_t)wl_shm_buffer_get_width(shm) * wl_shm_buffer_get_height(shm) : 0;
+    if (px > CURSOR_MAX_PX && db) {
+        /* A GPU frame (not a pointer image) committed on a surface that has no role: Wine's client surface
+         * after its parent window surface was destroyed or its wl_subsurface detached. It is never drawn, and
+         * handing the buffer straight back gave the game no back-pressure at all: its acquire never waited,
+         * its FPS counter ran to tens of thousands and the GPU queue grew without bound (memory climbed
+         * until the compositor's own fences starved: "Throttling EGL Production: fence ... didn't signal in
+         * 3000 ms"). Give it back on the same cadence as a drawn surface: one buffer per refresh, and not
+         * before the GPU frames submitted so far are done (release_buffer). */
+        static const struct surface *s_logged;
+        if (s_logged != s) {
+            char name[160];
+            s_logged = s;
+            describe(s, name, sizeof(name));
+            droiddeck_log("vulkan", "%s commits %dx%d GPU frames on a surface without a role: not drawn, buffers "
+                       "given back paced to the refresh", name, db->width, db->height);
+        }
+        release_buffer(s, buffer, now_ns());
+        return;
+    }
     if (px <= 0 || px > CURSOR_MAX_PX) { wl_buffer_send_release(buffer); return; }
     s->idle_buffer = buffer;
     s->idle_buffer_destroy.notify = on_idle_buffer_destroyed;

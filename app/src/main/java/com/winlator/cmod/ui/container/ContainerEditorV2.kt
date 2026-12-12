@@ -224,6 +224,7 @@ private class ContainerEditorStateV2(
 
     var emulator by mutableStateOf(editing?.emulator ?: "FEXCore")
     var fexVersion by mutableStateOf(editing?.fexCoreVersion ?: DefaultVersion.FEXCORE)
+    var cross86Version by mutableStateOf(editing?.cross86Version.orEmpty())
     var boxVersion by mutableStateOf(editing?.box64Version ?: DefaultVersion.BOX64)
     var fexPreset by mutableStateOf(editing?.fexCorePreset ?: FEXCorePreset.INTERMEDIATE)
     var boxPreset by mutableStateOf(editing?.box64Preset ?: Box64Preset.COMPATIBILITY)
@@ -493,6 +494,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.setBox64Version(state.boxVersion)
         container.setBox64Preset(state.boxPreset)
         container.setFEXCoreVersion(state.fexVersion)
+        container.setCross86Version(state.cross86Version)
         container.setFEXCorePreset(state.fexPreset)
         container.setDesktopTheme(containerDesktopThemeValueV2(state.desktopTheme, state.desktopBackground, state.wallpaperStamp))
         container.setMidiSoundFont(state.soundFont)
@@ -1038,6 +1040,9 @@ private fun ContainerCategoryV2(
             SettingsCard {
                 if (arm64) {
                     SettingChoice(if (s.emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64", "Cross86")) { s.emulator = it }
+                    if (s.emulator == "Cross86") catalog?.let { c ->
+                        SettingsDivider(); SettingInstallChoice("Cross86 Version", s.cross86Version.ifBlank { "Latest installed" }, c.cross86, installing, "Cross86", { v -> installRuntime("Cross86", v) { s.cross86Version = it } }) { s.cross86Version = it }
+                    }
                     catalog?.let { c ->
                         SettingsDivider()
                         SettingInstallChoice("FEXCore Version", s.fexVersion, c.fex, installing, "FEXCore", { v ->

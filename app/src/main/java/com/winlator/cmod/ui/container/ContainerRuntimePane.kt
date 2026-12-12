@@ -112,6 +112,7 @@ internal fun ContainerRuntimePane(
         mutableStateOf(com.winlator.cmod.container.Container.toUiEmulator(container.getEmulator(), arm64))
     }
     var fexVersion by remember { mutableStateOf(container.getFEXCoreVersion().orEmpty()) }
+    var cross86Version by remember { mutableStateOf(container.getCross86Version().orEmpty()) }
     var boxVersion by remember { mutableStateOf(container.getBox64Version().orEmpty()) }
     var fexPreset by remember { mutableStateOf(container.getFEXCorePreset()) }
     var boxPreset by remember { mutableStateOf(container.getBox64Preset()) }
@@ -278,6 +279,9 @@ internal fun ContainerRuntimePane(
                 if (arm64) {
                     SettingChoice(if (emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", emulator, listOf("FEXCore", "WOWBox64", "Cross86")) {
                         emulator = it; container.setEmulator(com.winlator.cmod.container.Container.toStoredEmulator(it)); container.saveData()
+                    }
+                    if (emulator == "Cross86") catalog?.let { c ->
+                        SettingsDivider(); SettingInstallChoice("Cross86 Version", cross86Version.ifBlank { "Latest installed" }, c.cross86, installing, "Cross86", { v -> installRuntime("Cross86", v) { cross86Version = it; container.setCross86Version(it); container.saveData() } }) { cross86Version = it; container.setCross86Version(it); container.saveData() }
                     }
                     catalog?.let { c ->
                         SettingsDivider(); SettingInstallChoice("FEXCore Version", fexVersion, c.fex, installing, "FEXCore", { v -> installRuntime("FEXCore", v) { fexVersion = it; container.setFEXCoreVersion(it); container.saveData() } }) { fexVersion = it; container.setFEXCoreVersion(it); container.saveData() }

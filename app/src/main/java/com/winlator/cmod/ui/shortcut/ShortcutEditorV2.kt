@@ -242,6 +242,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     private val emulatorRaw = StringUtils.parseIdentifier(shortcut.getExtra("emulator", container.getEmulator()))
     var emulator by mutableStateOf(com.winlator.cmod.container.Container.toUiEmulator(emulatorRaw, arm64))
     var fexVersion by mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion().orEmpty()))
+    var cross86Version by mutableStateOf(shortcut.getExtra("cross86Version", container.getCross86Version().orEmpty()))
     var boxVersion by mutableStateOf(shortcut.getExtra("box64Version", container.getBox64Version().orEmpty()))
     var fexPreset by mutableStateOf(shortcut.getExtra("fexcorePreset", container.getFEXCorePreset()))
     var boxPreset by mutableStateOf(shortcut.getExtra("box64Preset", container.getBox64Preset()))
@@ -1188,6 +1189,9 @@ private fun ShortcutCategoryV2(
                 if (s.arm64) {
                     SettingChoice(if (s.emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64", "Cross86")) {
                         s.emulator = it; s.extra("emulator", com.winlator.cmod.container.Container.toStoredEmulator(it))
+                    }
+                    if (s.emulator == "Cross86") catalog?.let { c ->
+                        SettingsDivider(); SettingInstallChoice("Cross86 Version", s.cross86Version.ifBlank { "Latest installed" }, c.cross86, s.installing, "Cross86", { v -> installRuntime("Cross86", v) { s.cross86Version = it; s.extra("cross86Version", it) } }) { s.cross86Version = it; s.extra("cross86Version", it) }
                     }
                     catalog?.let { c ->
                         SettingsDivider()

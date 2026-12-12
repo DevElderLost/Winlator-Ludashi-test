@@ -93,6 +93,7 @@ internal data class SettingsCatalog(
     val fex: VersionCatalog,
     val box: VersionCatalog,
     val wow: VersionCatalog,
+    val cross86: VersionCatalog,
     val drivers: List<DriverOption>,
     val rendererDrivers: Map<String, String>
 )
@@ -280,6 +281,10 @@ internal suspend fun loadSettingsCatalog(
         wow = versions(
             ContentProfile.ContentType.CONTENT_TYPE_WOWBOX64,
             listOf(DefaultVersion.WOWBOX64), selectedBox, false
+        ),
+        cross86 = versions(
+            ContentProfile.ContentType.CONTENT_TYPE_CROSS86,
+            emptyList(), "", false
         ),
         drivers = driverOptions.values.toList(),
         rendererDrivers = rendererDrivers

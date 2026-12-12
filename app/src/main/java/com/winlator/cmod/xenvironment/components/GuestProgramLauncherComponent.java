@@ -221,6 +221,43 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         return emulator;
     }
 
+    private String selectedCross86Version() {
+        String version = container.getCross86Version();
+        if (shortcut != null) version = shortcut.getExtra("cross86Version", version);
+        return version == null ? "" : version.trim();
+    }
+
+    private static Boolean cpuHasAtomics = null;
+
+    /** true bila CPU melaporkan fitur "atomics" (ARMv8.1 LSE) di /proc/cpuinfo. */
+    private static synchronized boolean cpuSupportsLse() {
+        if (cpuHasAtomics != null) return cpuHasAtomics;
+        boolean found = false;
+        try (java.io.BufferedReader reader = new java.io.BufferedReader(new java.io.FileReader("/proc/cpuinfo"))) {
+            String line;
+            while ((line = reader.readLine()) != null) {
+                String lower = line.toLowerCase(java.util.Locale.ROOT);
+                if (lower.startsWith("features") && (" " + lower.substring(lower.indexOf(':') + 1).trim() + " ").contains(" atomics ")) {
+                    found = true;
+                    break;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        cpuHasAtomics = found;
+        return found;
+    }
+
+    private ContentProfile resolveCross86Profile() {
+        String wantedVersion = selectedCross86Version();
+        if (!wantedVersion.isEmpty()) {
+            ContentProfile exact = resolveInstalledRuntimeProfile(ContentProfile.ContentType.CONTENT_TYPE_CROSS86, wantedVersion);
+            if (exact != null) return exact;
+            Log.w("GuestProgramLauncherComponent", "Cross86 versi " + wantedVersion + " tidak terpasang; memakai versi terbaru yang terpasang");
+        }
+        return resolveLatestCross86Profile();
+    }
+
     private ContentProfile resolveLatestCross86Profile() {
         ContentProfile best = null;
         for (ContentProfile profile : contentsManager.getInstalledProfiles(ContentProfile.ContentType.CONTENT_TYPE_CROSS86)) {
@@ -239,14 +276,25 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         cross86Active = false;
 
         if (wanted) {
-            ContentProfile profile = resolveLatestCross86Profile();
+            ContentProfile profile = resolveCross86Profile();
             if (profile == null) {
                 Log.e("GuestProgramLauncherComponent", "Cross86 dipilih tetapi belum ada paket Cross86 terpasang; kembali ke FEXCore");
-            } else if (contentsManager.isContentApplied(profile) || contentsManager.applyContent(profile)) {
-                cross86Active = true;
-                Log.d("GuestProgramLauncherComponent", "Cross86 aktif: " + profile.verName + " (" + profile.verCode + ")");
+            } else if (profile.desc != null && profile.desc.toLowerCase(java.util.Locale.ROOT).contains("[lse]") && !cpuSupportsLse()) {
+                Log.e("GuestProgramLauncherComponent", "Paket Cross86 " + profile.verName + " dibuild dengan LSE tetapi CPU ini tidak punya 'atomics' (ARMv8.0); kembali ke FEXCore. Pakai build Cross86 tanpa LSE.");
             } else {
-                Log.e("GuestProgramLauncherComponent", "Gagal memasang file Cross86; kembali ke FEXCore");
+                String entry = ContentsManager.getEntryName(profile);
+                boolean needApply = !entry.equals(container.getExtra("cross86Applied", ""))
+                        || !contentsManager.isContentApplied(profile);
+                if (!needApply || contentsManager.applyContent(profile)) {
+                    if (needApply) {
+                        container.putExtra("cross86Applied", entry);
+                        container.saveData();
+                    }
+                    cross86Active = true;
+                    Log.d("GuestProgramLauncherComponent", "Cross86 aktif: " + profile.verName + " (" + profile.verCode + ")");
+                } else {
+                    Log.e("GuestProgramLauncherComponent", "Gagal memasang file Cross86; kembali ke FEXCore");
+                }
             }
         }
 

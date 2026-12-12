@@ -402,6 +402,15 @@ public class Container {
         return this.emulator;
     }
 
+    /** Versi Cross86 yang dipilih (kosong = paket Cross86 terpasang dengan versionCode tertinggi). */
+    public void setCross86Version(String version) {
+        putExtra("cross86Version", version != null ? version : "");
+    }
+
+    public String getCross86Version() {
+        return getExtra("cross86Version", "");
+    }
+
     public File getRootDir() {
         return rootDir;
     }

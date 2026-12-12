@@ -395,6 +395,7 @@ public class OnboardingActivity extends AppCompatActivity {
         if (key.contains("wowbox64")) return "WOWBox64";
         if (key.contains("box64")) return "Box64";
         if (key.contains("fexcore")) return "FEXCore";
+        if (key.contains("cross86")) return "Cross86";
         if (key.contains("vkd3d")) return "VKD3D";
         if (key.contains("dxvk")) return "DXVK";
         if (key.contains("proton")) return "Proton";

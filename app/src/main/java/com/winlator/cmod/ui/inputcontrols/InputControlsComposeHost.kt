@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.inputcontrols
 
+import com.winlator.cmod.ui.uiStr
 import android.content.Context
 import android.view.View
 import androidx.compose.foundation.BorderStroke
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.outlined.Delete
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.FileDownload
 import androidx.compose.material.icons.outlined.FileUpload
+import androidx.compose.material.icons.outlined.MoreVert
 import androidx.compose.material.icons.outlined.Gamepad
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.SportsEsports
@@ -75,7 +77,8 @@ data class InputControllerItem(
     val index: Int,
     val name: String,
     val bindings: Int,
-    val connected: Boolean
+    val connected: Boolean,
+    val blocked: Boolean
 )
 
 @Immutable
@@ -98,6 +101,7 @@ interface InputControlsCallbacks {
     fun onExportProfile()
     fun onOpenEditor()
     fun onOpenController(index: Int)
+    fun onToggleControllerBlocked(index: Int)
     fun onRemoveController(index: Int)
 }
 
@@ -121,6 +125,8 @@ object InputControlsComposeHost {
 
 @Composable
 private fun InputControlsScreen(model: InputControlsModel, callbacks: InputControlsCallbacks) {
+    var showBlocked by remember { mutableStateOf(false) }
+    val visible = model.controllers.filter { showBlocked || !it.blocked }
     val selectedName = model.profiles.firstOrNull { it.id == model.selectedProfileId }?.name ?: "-- Select Profile --"
     val configuration = LocalConfiguration.current
     val landscape = configuration.screenWidthDp > configuration.screenHeightDp
@@ -140,7 +146,7 @@ private fun InputControlsScreen(model: InputControlsModel, callbacks: InputContr
     }
 
     Column(Modifier.fillMaxSize()) {
-        if (landscape) LandscapeMainNavigation(activity, R.id.main_menu_input_controls, "Input Controls")
+        if (landscape) LandscapeMainNavigation(activity, R.id.main_menu_input_controls, uiStr(R.string.input_controls))
         if (landscape) {
             Row(
                 modifier = Modifier.fillMaxSize().padding(horizontal = 14.dp, vertical = 10.dp),
@@ -163,25 +169,27 @@ private fun InputControlsScreen(model: InputControlsModel, callbacks: InputContr
                 ) {
                     item {
                         Text(
-                            "EXTERNAL CONTROLLERS",
+                            uiStr(R.string.ui_external_controllers),
                             modifier = Modifier.padding(top = 4.dp, bottom = 2.dp),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                     }
-                    if (model.controllers.isEmpty()) item { EmptyControllers() }
-                    else items(model.controllers, key = { "controller-${it.index}-${it.name}" }) { ControllerCard(it, callbacks) }
+                    item { BlockedFilter(showBlocked) { showBlocked = it } }
+                    if (visible.isEmpty()) item { EmptyControllers() }
+                    else items(visible, key = { "controller-${it.index}-${it.name}" }) { ControllerCard(it, callbacks) }
                 }
             }
         } else {
-            PortraitContent(model, selectedName, callbacks)
+            PortraitContent(model, selectedName, callbacks, showBlocked) { showBlocked = it }
         }
     }
 }
 
 @Composable
-private fun PortraitContent(model: InputControlsModel, selectedName: String, callbacks: InputControlsCallbacks) {
+private fun PortraitContent(model: InputControlsModel, selectedName: String, callbacks: InputControlsCallbacks, showBlocked: Boolean, onShowBlocked: (Boolean) -> Unit) {
+    val visible = model.controllers.filter { showBlocked || !it.blocked }
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = 28.dp),
@@ -193,31 +201,32 @@ private fun PortraitContent(model: InputControlsModel, selectedName: String, cal
         item { EditorButton(callbacks) }
         item {
             Text(
-                "EXTERNAL CONTROLLERS",
+                uiStr(R.string.ui_external_controllers),
                 modifier = Modifier.padding(top = 10.dp, bottom = 2.dp),
                 style = MaterialTheme.typography.labelLarge,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
         }
-        if (model.controllers.isEmpty()) item { EmptyControllers() }
-        else items(model.controllers, key = { "controller-${it.index}-${it.name}" }) { ControllerCard(it, callbacks) }
+        item { BlockedFilter(showBlocked, onShowBlocked) }
+        if (visible.isEmpty()) item { EmptyControllers() }
+        else items(visible, key = { "controller-${it.index}-${it.name}" }) { ControllerCard(it, callbacks) }
     }
 }
 
 @Composable
 private fun ProfileSection(model: InputControlsModel, selectedName: String, callbacks: InputControlsCallbacks) {
-    SettingsCard(title = "Profile") {
+    SettingsCard(title = uiStr(R.string.profile)) {
         ProfilePicker(model, selectedName, callbacks)
         Spacer(Modifier.height(10.dp))
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-            RoundAction(Icons.Outlined.Add, "Add profile", callbacks::onAddProfile)
+            RoundAction(Icons.Outlined.Add, uiStr(R.string.ui_add_profile), callbacks::onAddProfile)
             Spacer(Modifier.width(10.dp))
-            RoundAction(Icons.Outlined.Edit, "Edit profile", callbacks::onEditProfile)
+            RoundAction(Icons.Outlined.Edit, uiStr(R.string.ui_edit_profile), callbacks::onEditProfile)
             Spacer(Modifier.width(10.dp))
-            RoundAction(Icons.Outlined.ContentCopy, "Duplicate profile", callbacks::onDuplicateProfile)
+            RoundAction(Icons.Outlined.ContentCopy, uiStr(R.string.ui_duplicate_profile), callbacks::onDuplicateProfile)
             Spacer(Modifier.width(10.dp))
-            RoundAction(Icons.Outlined.Delete, "Remove profile", callbacks::onRemoveProfile)
+            RoundAction(Icons.Outlined.Delete, uiStr(R.string.ui_remove_profile), callbacks::onRemoveProfile)
         }
     }
 }
@@ -230,13 +239,13 @@ private fun TransferActions(callbacks: InputControlsCallbacks) {
             modifier = Modifier.weight(1f).height(48.dp),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) { Icon(Icons.Outlined.FileDownload, null); Spacer(Modifier.width(8.dp)); Text("Import") }
+        ) { Icon(Icons.Outlined.FileDownload, null); Spacer(Modifier.width(8.dp)); Text(uiStr(R.string.ui_import)) }
         OutlinedButton(
             onClick = callbacks::onExportProfile,
             modifier = Modifier.weight(1f).height(48.dp),
             shape = RoundedCornerShape(12.dp),
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
-        ) { Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(8.dp)); Text("Export") }
+        ) { Icon(Icons.Outlined.FileUpload, null); Spacer(Modifier.width(8.dp)); Text(uiStr(R.string.export)) }
     }
 }
 
@@ -250,7 +259,7 @@ private fun EditorButton(callbacks: InputControlsCallbacks) {
     ) {
         Icon(Icons.Outlined.SportsEsports, null)
         Spacer(Modifier.width(10.dp))
-        Text("Controls Editor", style = MaterialTheme.typography.titleMedium)
+        Text(uiStr(R.string.controls_editor), style = MaterialTheme.typography.titleMedium)
     }
 }
 
@@ -287,7 +296,7 @@ private fun ProfilePicker(model: InputControlsModel, selectedName: String, callb
             }
         }
         DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }, modifier = Modifier.fillMaxWidth(0.82f)) {
-            DropdownMenuItem(text = { Text("-- Select Profile --") }, onClick = { expanded = false; callbacks.onProfileSelected(0) })
+            DropdownMenuItem(text = { Text(uiStr(R.string.ui_select_profile)) }, onClick = { expanded = false; callbacks.onProfileSelected(0) })
             model.profiles.forEach { profile ->
                 DropdownMenuItem(
                     text = { Text(profile.name, maxLines = 1, overflow = TextOverflow.Ellipsis) },
@@ -313,7 +322,7 @@ private fun RoundAction(icon: androidx.compose.ui.graphics.vector.ImageVector, d
 @Composable
 private fun OpacityCard(initialPercent: Int, onOpacityChanged: (Int) -> Unit) {
     var opacity by remember(initialPercent) { mutableFloatStateOf(initialPercent.toFloat()) }
-    SettingsCard(title = "Overlay Opacity") {
+    SettingsCard(title = uiStr(R.string.overlay_opacity)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Slider(
                 value = opacity,
@@ -337,13 +346,19 @@ private fun EmptyControllers() {
         Column(modifier = Modifier.fillMaxWidth().padding(vertical = 22.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(Icons.Outlined.Gamepad, null, modifier = Modifier.size(30.dp), tint = MaterialTheme.colorScheme.onSurfaceVariant)
             Spacer(Modifier.height(10.dp))
-            Text("No controllers connected", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text(uiStr(R.string.ui_no_controllers_connected), color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
 
 @Composable
+private fun BlockedFilter(show: Boolean, onChange: (Boolean) -> Unit) {
+    androidx.compose.material3.FilterChip(selected = show, onClick = { onChange(!show) }, label = { Text("Show blocked devices") })
+}
+
+@Composable
 private fun ControllerCard(controller: InputControllerItem, callbacks: InputControlsCallbacks) {
+    var menu by remember { mutableStateOf(false) }
     Surface(
         onClick = { callbacks.onOpenController(controller.index) },
         modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp),
@@ -359,10 +374,15 @@ private fun ControllerCard(controller: InputControllerItem, callbacks: InputCont
             Spacer(Modifier.width(13.dp))
             Column(Modifier.weight(1f)) {
                 Text(controller.name, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${controller.bindings} bindings", style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(if (controller.blocked) "Blocked" else uiStr(R.string.ui_1_s_bindings, controller.bindings), style = MaterialTheme.typography.bodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
-            if (controller.bindings > 0) IconButton(onClick = { callbacks.onRemoveController(controller.index) }) { Icon(Icons.Outlined.Delete, "Remove controller") }
-            Icon(Icons.Outlined.ChevronRight, null, tint = MaterialTheme.colorScheme.onSurfaceVariant)
+            Box {
+                IconButton(onClick = { menu = true }) { Icon(Icons.Outlined.MoreVert, "Device options") }
+                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
+                    DropdownMenuItem(text = { Text(if (controller.blocked) "Unblock device" else "Block device") }, onClick = { menu = false; callbacks.onToggleControllerBlocked(controller.index) })
+                    if (controller.bindings > 0) DropdownMenuItem(text = { Text(uiStr(R.string.ui_remove_controller)) }, onClick = { menu = false; callbacks.onRemoveController(controller.index) })
+                }
+            }
             Spacer(Modifier.width(8.dp))
         }
     }

@@ -1,6 +1,7 @@
 package com.winlator.cmod.inputcontrols;
 
 import android.content.Context;
+import android.view.InputDevice;
 
 import androidx.annotation.NonNull;
 
@@ -88,24 +89,9 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
     }
 
     public ExternalController getController(int deviceId) {
-        if (!controllersLoaded) loadControllers();
-        
-        // First try direct deviceId match
-        for (ExternalController controller : controllers) {
-            if (controller.getDeviceId() == deviceId) return controller;
-        }
-        
-        // If no match, try to find by descriptor
-        android.view.InputDevice device = android.view.InputDevice.getDevice(deviceId);
-        if (device != null) {
-            String descriptor = device.getDescriptor();
-            for (ExternalController controller : controllers) {
-                if (controller.getId().equals(descriptor)) {
-                    return controller;
-                }
-            }
-        }
-        return null;
+        InputDevice device = InputDevice.getDevice(deviceId);
+        if (!ExternalController.isGameController(device)) return null;
+        return getController(device.getDescriptor());
     }
 
     @NonNull
@@ -238,6 +224,17 @@ public class ControlsProfile implements Comparable<ControlsProfile> {
                 element.setX((int)(elementJSONObject.getDouble("x") * inputControlsView.getMaxWidth()));
                 element.setY((int)(elementJSONObject.getDouble("y") * inputControlsView.getMaxHeight()));
                 element.setScale((float)elementJSONObject.getDouble("scale"));
+                if ((element.getType() == ControlElement.Type.STICK ||
+                        element.getType() == ControlElement.Type.DYNAMIC_STICK) && elementJSONObject.has("deadZone"))
+                    element.setDeadZone((float)elementJSONObject.getDouble("deadZone"));
+                if (element.getType() == ControlElement.Type.DYNAMIC_STICK) {
+                    if (elementJSONObject.has("areaWidthRatio"))
+                        element.setAreaWidthRatio((float)elementJSONObject.getDouble("areaWidthRatio"));
+                    if (elementJSONObject.has("areaHeightRatio"))
+                        element.setAreaHeightRatio((float)elementJSONObject.getDouble("areaHeightRatio"));
+                    if (elementJSONObject.has("stickRadiusRatio"))
+                        element.setStickRadiusRatio((float)elementJSONObject.getDouble("stickRadiusRatio"));
+                }
                 element.setText(elementJSONObject.getString("text"));
                 element.setIconId(elementJSONObject.getInt("iconId"));
                 if (elementJSONObject.has("range")) element.setRange(ControlElement.Range.valueOf(elementJSONObject.getString("range")));

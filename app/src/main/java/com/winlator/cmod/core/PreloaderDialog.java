@@ -47,6 +47,9 @@ public class PreloaderDialog {
 
     private final Activity activity;
     private Dialog dialog;
+    private Runnable launchCancel;
+
+    public void setLaunchCancel(Runnable action) { launchCancel = action; }
     private Bitmap artworkBitmap;
     private volatile String theGamesDbRequestKey;
 
@@ -58,6 +61,7 @@ public class PreloaderDialog {
         if (dialog != null) return;
         dialog = new Dialog(activity, android.R.style.Theme_Translucent_NoTitleBar_Fullscreen);
         dialog.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        if (dialog.getWindow() != null) dialog.getWindow().setWindowAnimations(R.style.WinZDialogAnimation);
         dialog.setCancelable(false);
         dialog.setCanceledOnTouchOutside(false);
         dialog.setContentView(R.layout.preloader_dialog);
@@ -81,6 +85,8 @@ public class PreloaderDialog {
             configureStandardPreloader(textResId);
         }
 
+        dialog.setCancelable(textResId == R.string.starting_up && launchCancel != null);
+        dialog.setOnCancelListener(d -> { if (launchCancel != null) launchCancel.run(); });
         dialog.show();
         Window window = dialog.getWindow();
         if (window != null) {
@@ -223,7 +229,7 @@ public class PreloaderDialog {
             }
         }
 
-        return TextUtils.isEmpty(title) ? activity.getString(R.string.app_name) : title;
+        return TextUtils.isEmpty(title) ? activity.getString(R.string.app_name) : com.winlator.cmod.steam.SteamGames.launchTitle(activity, shortcutPath, title);
     }
 
     private String resolveLaunchBaseName() {
@@ -443,3 +449,4 @@ public class PreloaderDialog {
         return dialog != null && dialog.isShowing();
     }
 }
+

@@ -1,5 +1,6 @@
 package com.winlator.cmod.ui.library
 
+import com.winlator.cmod.ui.uiStr
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
@@ -37,22 +38,26 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.runtime.produceState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.drawerlayout.widget.DrawerLayout
 import com.winlator.cmod.MainActivity
 import com.winlator.cmod.R
+import com.winlator.cmod.stores.LudashiStore
 import com.winlator.cmod.ui.KeepLandscapeChromeHidden
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.distinctUntilChanged
@@ -92,25 +97,33 @@ internal fun LandscapePagerCore(
 
     LaunchedEffect(items.map { it.id }, selectedShortcutPath.value) {
         val selectedPage = items.indexOfFirst { it.shortcutPath == selectedShortcutPath.value }
-        val targetPage = if (selectedPage >= 0) selectedPage else pager.currentPage.coerceIn(items.indices)
-        if (pager.currentPage != targetPage) pager.scrollToPage(targetPage)
+        if (selectedPage >= 0 && !pager.isScrollInProgress && pager.currentPage != selectedPage)
+            pager.scrollToPage(selectedPage)
     }
 
-    LaunchedEffect(pager, items) {
-        snapshotFlow { pager.currentPage }
+    val currentItems by rememberUpdatedState(items)
+    val context = LocalContext.current.applicationContext
+    LaunchedEffect(pager) {
+        var scrolled = false
+        snapshotFlow { pager.isScrollInProgress }
             .distinctUntilChanged()
-            .collect { page ->
-                items.getOrNull(page)?.let { selectedShortcutPath.value = it.shortcutPath }
+            .collect { scrolling ->
+                if (scrolling) scrolled = true
+                else if (scrolled) {
+                    scrolled = false
+                    currentItems.getOrNull(pager.settledPage)?.let { selected ->
+                        selectedShortcutPath.value = selected.shortcutPath
+                        context.getSharedPreferences("library_compose_state", android.content.Context.MODE_PRIVATE)
+                            .edit().putString("selected_shortcut_path", selected.shortcutPath).apply()
+                    }
+                }
             }
     }
 
-    LaunchedEffect(item.id) {
-        if (item.coverPath == null) callbacks.onArtworkNeeded(item.shortcutPath, "cover")
-        if (item.bannerPath == null) callbacks.onArtworkNeeded(item.shortcutPath, "banner")
-    }
+    RequestArtworkCompat(item, callbacks)
 
-    Box(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
-        PagerImage(userArtworkPath(item) ?: item.bannerPath ?: item.coverPath, item.fallbackIcon, Modifier.fillMaxSize())
+    Box(Modifier.fillMaxSize().clipToBounds().background(MaterialTheme.colorScheme.background)) {
+        PagerImage(userArtworkPath(item) ?: item.bannerPath ?: item.coverPath, item.fallbackIcon, Modifier.fillMaxSize().kenBurns(amplitude = 0.04f, pan = 0.5f))
         Box(Modifier.fillMaxSize().background(Brush.horizontalGradient(listOf(Color.Black.copy(.84f), Color.Black.copy(.48f), Color.Black.copy(.20f)))))
         Box(Modifier.fillMaxSize().background(Brush.verticalGradient(listOf(Color.Black.copy(.18f), Color.Transparent, Color.Black.copy(.72f)))))
         Column(Modifier.fillMaxSize().padding(horizontal = 26.dp, vertical = 12.dp)) {
@@ -157,7 +170,10 @@ internal fun LandscapePagerCore(
                                 color = Color.Black.copy(.30f),
                                 border = BorderStroke(if (selected) 2.dp else 1.dp, Color.White.copy(if (selected) .88f else .20f))
                             ) {
-                                PagerImage(userArtworkPath(candidate) ?: candidate.coverPath ?: candidate.bannerPath ?: candidate.iconPath, candidate.fallbackIcon, Modifier.fillMaxSize())
+                                Box(Modifier.fillMaxSize().clipToBounds()) {
+                                    PagerImage(userArtworkPath(candidate) ?: candidate.coverPath ?: candidate.bannerPath ?: candidate.iconPath, candidate.fallbackIcon, Modifier.fillMaxSize().kenBurns(amplitude = 0.05f, periodMs = 18_000, strength = if (selected) 1f else 0f))
+                                    LandscapeStoreBadge(candidate, Modifier.align(Alignment.TopEnd).padding(10.dp))
+                                }
                             }
                         }
                     }
@@ -174,18 +190,33 @@ internal fun LandscapePagerCore(
                             color = Color.White.copy(.20f),
                             contentColor = Color.White,
                             border = BorderStroke(1.dp, Color.White.copy(.22f))
-                        ) { Text("View details", Modifier.padding(horizontal = 21.dp, vertical = 11.dp)) }
+                        ) { Text(uiStr(R.string.ui_view_details), Modifier.padding(horizontal = 21.dp, vertical = 11.dp)) }
                         Surface(
                             onClick = { callbacks.onRun(item.shortcutPath) },
                             modifier = Modifier.size(44.dp),
                             shape = CircleShape,
                             color = Color.Black.copy(.62f),
                             contentColor = Color.White
-                        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PlayArrow, "Play") } }
+                        ) { Box(contentAlignment = Alignment.Center) { Icon(Icons.Outlined.PlayArrow, uiStr(R.string.play)) } }
                         footerActions(item)
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun LandscapeStoreBadge(item: LibraryItem, modifier: Modifier) {
+    val (label, logo) = when {
+        item.steamAppId != null || item.shortcutPath.startsWith("steam://") -> "Steam" to R.drawable.ic_steam
+        item.shortcutPath.startsWith("gog://") -> "GOG" to R.drawable.ic_gog
+        else -> LudashiStore.fromPath(item.shortcutPath)?.let { it.title to it.icon } ?: return
+    }
+    Surface(modifier = modifier, shape = CircleShape, color = Color(0xFF171820).copy(alpha = .9f)) {
+        Box(Modifier.size(38.dp), contentAlignment = Alignment.Center) {
+            Icon(painterResource(logo), label, Modifier.size(26.dp),
+                tint = if (logo == R.drawable.ic_steam) Color.White else Color.Unspecified)
         }
     }
 }
@@ -195,9 +226,11 @@ private fun userArtworkPath(item: LibraryItem): String? =
 
 @Composable
 private fun PagerImage(path: String?, fallback: Bitmap?, modifier: Modifier) {
-    val image by produceState<Bitmap?>(fallback, path, fallback) {
+    val artworkRevision = LibraryImageCache.revision
+    val cacheKey = remember(path, artworkRevision) { LibraryImageCache.keyFor(path) }
+    val image by produceState<Bitmap?>(LibraryImageCache.peek(cacheKey) ?: fallback, cacheKey, fallback) {
         value = withContext(Dispatchers.IO) {
-            path?.takeIf { File(it).isFile }?.let { BitmapFactory.decodeFile(it) } ?: fallback
+            path?.takeIf { File(it).isFile }?.let { LibraryImageCache.load(it) } ?: fallback
         }
     }
     if (image != null) Image(image!!.asImageBitmap(), null, modifier, contentScale = ContentScale.Crop)

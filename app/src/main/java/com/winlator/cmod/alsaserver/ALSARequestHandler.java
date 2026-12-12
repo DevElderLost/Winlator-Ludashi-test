@@ -1,7 +1,7 @@
 package com.winlator.cmod.alsaserver;
 
 import com.winlator.cmod.sysvshm.SysVSharedMemory;
-import com.winlator.cmod.xconnector.Client;
+import com.winlator.cmod.xconnector.ConnectedClient;
 import com.winlator.cmod.xconnector.RequestHandler;
 import com.winlator.cmod.xconnector.XConnectorEpoll;
 import com.winlator.cmod.xconnector.XInputStream;
@@ -15,7 +15,7 @@ public class ALSARequestHandler implements RequestHandler {
     private int maxSHMemoryId = 0;
 
     @Override
-    public boolean handleRequest(Client client) throws IOException {
+    public boolean handleRequest(ConnectedClient client) throws IOException {
         ALSAClient alsaClient = (ALSAClient)client.getTag();
         XInputStream inputStream = client.getInputStream();
         XOutputStream outputStream = client.getOutputStream();

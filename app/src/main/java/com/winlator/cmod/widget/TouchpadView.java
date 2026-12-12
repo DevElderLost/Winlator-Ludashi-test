@@ -47,6 +47,13 @@ public class TouchpadView extends View {
     private Runnable fourFingersTapCallback;
     private final float[] xform = XForm.getInstance();
     private boolean simTouchScreen = false;
+    // KeyboardPan: pergeseran tampilan saat keyboard PC muncul, dan apakah jari sedang menyentuh langsung
+    private float panY = 0f;
+    private boolean directContact = false;
+
+    public void setPanY(float panY) { this.panY = panY; }
+
+    public boolean isDirectContact() { return directContact; }
     private boolean continueClick = true;
     private int lastTouchedPosX;
     private int lastTouchedPosY;
@@ -106,7 +113,8 @@ public class TouchpadView extends View {
 
     private void updateXform(int outerWidth, int outerHeight, int innerWidth, int innerHeight) {
         ViewTransformation viewTransformation = new ViewTransformation();
-        viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight);
+        viewTransformation.update(outerWidth, outerHeight, innerWidth, innerHeight,
+                xServer.getXServerView().isIntegerScaling());
 
         float invAspect = 1.0f / viewTransformation.aspect;
         if (!xServer.getXServerView().isFullscreen()) {
@@ -169,7 +177,7 @@ public class TouchpadView extends View {
     public boolean onTouchEvent(MotionEvent event) {
         // If mouse is disabled, ignore all input
         if (!mouseEnabled) return true;
-        
+        requestFocus();
         boolean isTouchscreenMode = preferences.getBoolean("touchscreen_toggle", false);
 
         // Reset the timeout timer to keep controls visible
@@ -177,6 +185,21 @@ public class TouchpadView extends View {
 
         // Continue handling touch events as usual
         int toolType = event.getToolType(0);
+
+        // Mode absolut: posisi jari harus dikurangi pergeseran tampilan. Gerak touchpad relatif tidak diubah.
+        boolean absolute = toolType == MotionEvent.TOOL_TYPE_STYLUS || isTouchscreenMode || simTouchScreen;
+        int action = event.getActionMasked();
+        directContact = absolute && action != MotionEvent.ACTION_UP && action != MotionEvent.ACTION_CANCEL;
+        if (absolute && panY != 0f) {
+            MotionEvent shifted = MotionEvent.obtain(event);
+            shifted.offsetLocation(0f, -panY);
+            try {
+                if (toolType == MotionEvent.TOOL_TYPE_STYLUS) return handleStylusEvent(shifted);
+                return isTouchscreenMode ? handleTouchscreenEvent(shifted) : handleTouchpadEvent(shifted);
+            } finally {
+                shifted.recycle();
+            }
+        }
 
         if (toolType == MotionEvent.TOOL_TYPE_STYLUS) {
             return handleStylusEvent(event);
@@ -242,13 +265,13 @@ public class TouchpadView extends View {
 
     private void handleStylusLeftClick(MotionEvent event) {
         float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-        xServer.injectPointerMove((int) transformedPoint[0], (int) transformedPoint[1]);
+        xServer.injectPointerWarp((int) transformedPoint[0], (int) transformedPoint[1]);
         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
     }
 
     private void handleStylusRightClick(MotionEvent event) {
         float[] transformedPoint = XForm.transformPoint(xform, event.getX(), event.getY());
-        xServer.injectPointerMove((int) transformedPoint[0], (int) transformedPoint[1]);
+        xServer.injectPointerWarp((int) transformedPoint[0], (int) transformedPoint[1]);
         xServer.injectPointerButtonPress(Pointer.Button.BUTTON_RIGHT);
     }
 
@@ -281,7 +304,7 @@ public class TouchpadView extends View {
                 if (simTouchScreen) {
                     final Runnable clickDelay = () -> {
                         if (continueClick) {
-                            xServer.injectPointerMove(lastTouchedPosX, lastTouchedPosY);
+                            xServer.injectPointerWarp(lastTouchedPosX, lastTouchedPosY);
                             xServer.injectPointerButtonPress(Pointer.Button.BUTTON_LEFT);
                         }
                     };
@@ -390,7 +413,7 @@ public class TouchpadView extends View {
         if (xServer.isRelativeMouseMovement())
             xServer.getWinHandler().mouseEvent(MouseEventFlags.MOVE, (int)transformedPoint[0], (int)transformedPoint[1], 0);
         else
-            xServer.injectPointerMove((int) transformedPoint[0], (int) transformedPoint[1]);
+            xServer.injectPointerWarp((int) transformedPoint[0], (int) transformedPoint[1]); // new touch is a jump, not raw motion
 
         // Handle long press for right click (or use a dedicated method to detect long press)
         if (event.getPointerCount() == 1) {

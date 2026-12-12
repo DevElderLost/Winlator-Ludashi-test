@@ -306,6 +306,9 @@ public final class DDController {
     // ---- DD-COMPOSE-SETTINGS: jembatan untuk DDSettingsComposeDialog (Kotlin) ----
     public static boolean isKeyboardShown() { return keyboard != null; }
 
+    /** Tinggi keyboard PC dalam piksel; 0 bila tersembunyi (dipakai KeyboardPan). */
+    public static int getKeyboardHeight() { return keyboard != null ? keyboard.getHeight() : 0; }
+
     public static void setKeyboardShown(boolean show) {
         if (show) showKeyboard(); else hideKeyboard();
     }

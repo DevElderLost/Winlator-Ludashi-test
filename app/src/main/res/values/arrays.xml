@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string-array name="builtin_decoder_entries">
+        <item>GStreamer</item>
+        <item>FFmpeg (winedmo)</item>
+    </string-array>
     <string-array name="screen_size_entries">
         <item>Custom</item>
         <item>640x360 (16:9)</item>
@@ -23,6 +27,7 @@
     </string-array>
     <string-array name="wrapper_graphics_driver_version_entries">
         <item>System</item>
+        <item>turnip27.0.0</item>
         <item>v863</item>
         <item>turnip26.2.0</item>
     </string-array>
@@ -131,12 +136,14 @@
         <item>Native (Windows)</item>
     </string-array>
     <string-array name="box64_version_entries">
+        <item>0.4.5</item>
         <item>0.4.2</item>
     </string-array>
     <string-array name="wowbox64_version_entries">
         <item>0.4.2</item>
     </string-array>
     <string-array name="fexcore_version_entries">
+        <item>2611</item>
         <item>2601</item>
     </string-array>
     <string-array name="desktop_theme_entries">

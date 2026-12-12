@@ -367,7 +367,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
     LaunchedEffect(arm64, editing?.id) {
         if (editing == null) {
             if (arm64) {
-                if (state.emulator != "FEXCore" && state.emulator != "WOWBox64") state.emulator = "FEXCore"
+                if (state.emulator != "FEXCore" && state.emulator != "WOWBox64" && state.emulator != "Cross86") state.emulator = "FEXCore"
                 if (state.boxVersion == DefaultVersion.BOX64) state.boxVersion = DefaultVersion.WOWBOX64
             } else {
                 state.emulator = "Box64"
@@ -480,7 +480,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.putExtra("oboeApi", state.oboeApi)
         container.putExtra("oboeAdaptive", if (state.oboeAdaptive) "1" else "0")
         container.putExtra("oboeExclusive", if (state.oboeExclusive) "1" else "0")
-        container.setEmulator(if (arm64) if (state.emulator == "FEXCore") "FEXCore" else "Box64" else "Box64")
+        container.setEmulator(if (arm64) com.winlator.cmod.container.Container.toStoredEmulator(state.emulator) else "Box64")
         container.setWinComponents(serializeContainerComponentsV2(state.components))
         container.setShowFPS(state.hudMode != 0)
         container.setFullscreenStretched(state.fullscreen)
@@ -538,7 +538,7 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
                 put("dxwrapper", state.wrapper)
                 put("dxwrapperConfig", state.wrapperConfig)
                 put("audioDriver", state.audio)
-                put("emulator", if (arm64) if (state.emulator == "FEXCore") "FEXCore" else "Box64" else "Box64")
+                put("emulator", if (arm64) com.winlator.cmod.container.Container.toStoredEmulator(state.emulator) else "Box64")
                 put("wincomponents", serializeContainerComponentsV2(state.components))
                 put("drives", state.drives)
                 put("showFPS", state.hudMode != 0)
@@ -1037,7 +1037,7 @@ private fun ContainerCategoryV2(
             }
             SettingsCard {
                 if (arm64) {
-                    SettingChoice("32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64")) { s.emulator = it }
+                    SettingChoice(if (s.emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64", "Cross86")) { s.emulator = it }
                     catalog?.let { c ->
                         SettingsDivider()
                         SettingInstallChoice("FEXCore Version", s.fexVersion, c.fex, installing, "FEXCore", { v ->

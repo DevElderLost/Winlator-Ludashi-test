@@ -109,7 +109,7 @@ internal fun ContainerRuntimePane(
     var videoMemory by remember { mutableStateOf(readConfig(wrapperConfig, "videoMemorySize", ',').ifBlank { "2048" }) }
 
     var emulator by remember {
-        mutableStateOf(if (!arm64) "Box64" else if (container.getEmulator().equals("FEXCore", true)) "FEXCore" else "WOWBox64")
+        mutableStateOf(com.winlator.cmod.container.Container.toUiEmulator(container.getEmulator(), arm64))
     }
     var fexVersion by remember { mutableStateOf(container.getFEXCoreVersion().orEmpty()) }
     var boxVersion by remember { mutableStateOf(container.getBox64Version().orEmpty()) }
@@ -276,8 +276,8 @@ internal fun ContainerRuntimePane(
                 Text("Runtime", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.SemiBold, modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp))
                 SettingsDivider()
                 if (arm64) {
-                    SettingChoice("32-bit Emulator", emulator, listOf("FEXCore", "WOWBox64")) {
-                        emulator = it; container.setEmulator(if (it == "FEXCore") "FEXCore" else "Box64"); container.saveData()
+                    SettingChoice(if (emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", emulator, listOf("FEXCore", "WOWBox64", "Cross86")) {
+                        emulator = it; container.setEmulator(com.winlator.cmod.container.Container.toStoredEmulator(it)); container.saveData()
                     }
                     catalog?.let { c ->
                         SettingsDivider(); SettingInstallChoice("FEXCore Version", fexVersion, c.fex, installing, "FEXCore", { v -> installRuntime("FEXCore", v) { fexVersion = it; container.setFEXCoreVersion(it); container.saveData() } }) { fexVersion = it; container.setFEXCoreVersion(it); container.saveData() }

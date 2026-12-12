@@ -240,7 +240,7 @@ private class ShortcutEditorStateV2(val shortcut: Shortcut) {
     var videoMemory by mutableStateOf(readConfig(wrapperConfig, "videoMemorySize", ',').ifBlank { "2048" })
 
     private val emulatorRaw = StringUtils.parseIdentifier(shortcut.getExtra("emulator", container.getEmulator()))
-    var emulator by mutableStateOf(if (!arm64) "Box64" else if (emulatorRaw.equals("FEXCore", true)) "FEXCore" else "WOWBox64")
+    var emulator by mutableStateOf(com.winlator.cmod.container.Container.toUiEmulator(emulatorRaw, arm64))
     var fexVersion by mutableStateOf(shortcut.getExtra("fexcoreVersion", container.getFEXCoreVersion().orEmpty()))
     var boxVersion by mutableStateOf(shortcut.getExtra("box64Version", container.getBox64Version().orEmpty()))
     var fexPreset by mutableStateOf(shortcut.getExtra("fexcorePreset", container.getFEXCorePreset()))
@@ -1186,8 +1186,8 @@ private fun ShortcutCategoryV2(
             }
             SettingsCard {
                 if (s.arm64) {
-                    SettingChoice("32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64")) {
-                        s.emulator = it; s.extra("emulator", if (it == "FEXCore") "FEXCore" else "Box64")
+                    SettingChoice(if (s.emulator == "Cross86") "Emulator (32 + 64-bit)" else "32-bit Emulator", s.emulator, listOf("FEXCore", "WOWBox64", "Cross86")) {
+                        s.emulator = it; s.extra("emulator", com.winlator.cmod.container.Container.toStoredEmulator(it))
                     }
                     catalog?.let { c ->
                         SettingsDivider()

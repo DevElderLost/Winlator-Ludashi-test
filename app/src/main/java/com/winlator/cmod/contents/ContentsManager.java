@@ -40,6 +40,11 @@ public class ContentsManager {
             "${libdir}/wine/aarch64-unix/libwow64fex.so",
             "${libdir}/wine/aarch64-unix/libarm64ecfex.so"
     };
+    public static final String[] CROSS86_TRUST_FILES = {
+            "${system32}/cross86-arm64ec.dll",
+            "${system32}/cross86-wow64.dll",
+            "${system32}/cross86-cache-service.exe"
+    };
     private Map<String, String> dirTemplateMap;
     private Map<ContentProfile.ContentType, List<String>> trustedFilesMap;
 
@@ -380,6 +385,7 @@ public class ContentsManager {
                     case CONTENT_TYPE_BOX64 -> BOX64_TRUST_FILES;
                     case CONTENT_TYPE_WOWBOX64 -> WOWBOX64_TRUST_FILES;
                     case CONTENT_TYPE_FEXCORE -> FEXCORE_TRUST_FILES;
+                    case CONTENT_TYPE_CROSS86 -> CROSS86_TRUST_FILES;
                     default -> new String[0];
                 };
                 for (String path : paths) pathList.add(Paths.get(getPathFromTemplate(path)).toAbsolutePath().normalize().toString());

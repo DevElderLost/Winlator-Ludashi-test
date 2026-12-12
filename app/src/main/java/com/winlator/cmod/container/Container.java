@@ -31,6 +31,26 @@ public class Container {
     public static final String DEFAULT_GRAPHICS_DRIVER = "wrapper";
     public static final String DEFAULT_AUDIO_DRIVER = "pulse-audio-gn";
     public static final String DEFAULT_EMULATOR = "FEXCore";
+    public static final String EMULATOR_CROSS86 = "Cross86";
+
+    public static boolean isCross86Emulator(String emulator) {
+        return EMULATOR_CROSS86.equalsIgnoreCase(emulator);
+    }
+
+    /** Nilai pilihan UI ("FEXCore"/"WOWBox64"/"Cross86") -> nilai yang disimpan di container. */
+    public static String toStoredEmulator(String uiChoice) {
+        if ("FEXCore".equalsIgnoreCase(uiChoice)) return "FEXCore";
+        if (isCross86Emulator(uiChoice)) return EMULATOR_CROSS86;
+        return "Box64";
+    }
+
+    /** Nilai yang disimpan -> pilihan UI pada Wine ARM64EC. */
+    public static String toUiEmulator(String stored, boolean arm64) {
+        if (!arm64) return "Box64";
+        if ("FEXCore".equalsIgnoreCase(stored)) return "FEXCore";
+        if (isCross86Emulator(stored)) return EMULATOR_CROSS86;
+        return "WOWBox64";
+    }
     public static final String DEFAULT_DXWRAPPER = "dxvk+vkd3d";
     public static final String DEFAULT_DXWRAPPERCONFIG = "version=" + DefaultVersion.DXVK + ",framerate=0,async=0,asyncCache=0" + ",vkd3dVersion=" + DefaultVersion.VKD3D + ",vkd3dLevel=12_1" + ",ddrawrapper=" + Container.DEFAULT_DDRAWRAPPER + ",csmt=3" + ",gpuName=NVIDIA GeForce GTX 480" + ",videoMemorySize=2048" + ",strict_shader_math=1" + ",OffscreenRenderingMode=fbo" + ",renderer=gl";
     public static final String DEFAULT_GRAPHICSDRIVERCONFIG =

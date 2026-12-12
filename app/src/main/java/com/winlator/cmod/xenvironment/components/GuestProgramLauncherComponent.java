@@ -24,6 +24,7 @@ import com.winlator.cmod.core.KeyValueSet;
 import com.winlator.cmod.core.ProcessHelper;
 import com.winlator.cmod.core.TarCompressorUtils;
 import com.winlator.cmod.core.WineInfo;
+import com.winlator.cmod.core.WineRegistryEditor;
 import com.winlator.cmod.fexcore.FEXCoreManager;
 import com.winlator.cmod.fexcore.FEXCorePreset;
 import com.winlator.cmod.fexcore.FEXCorePresetManager;
@@ -200,13 +201,70 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     @Override
     public void start() {
         synchronized (lock) {
-            if (wineInfo.isArm64EC())
+            if (wineInfo.isArm64EC()) {
                 extractEmulatorsDlls();
-            else
+                prepareCross86();
+            } else
                 extractBox64Files();
             checkDependencies();
             pid = execGuestProgram();
         }
+    }
+
+    private static final String CROSS86_KEY_AMD64 = "Software\\Microsoft\\Wow64\\amd64";
+    private static final String CROSS86_KEY_X86 = "Software\\Microsoft\\Wow64\\x86";
+    private boolean cross86Active = false;
+
+    private String selectedEmulator() {
+        String emulator = container.getEmulator();
+        if (shortcut != null) emulator = shortcut.getExtra("emulator", container.getEmulator());
+        return emulator;
+    }
+
+    private ContentProfile resolveLatestCross86Profile() {
+        ContentProfile best = null;
+        for (ContentProfile profile : contentsManager.getInstalledProfiles(ContentProfile.ContentType.CONTENT_TYPE_CROSS86)) {
+            if (best == null || profile.verCode > best.verCode) best = profile;
+        }
+        return best;
+    }
+
+    /**
+     * Cross86 menggantikan FEX/Box untuk 64-bit (ARM64EC) dan 32-bit (WoW64) sekaligus.
+     * Wine memilih DLL emulator lewat registry HKLM\Software\Microsoft\Wow64\{amd64,x86};
+     * bila Cross86 tidak dipilih (atau belum terpasang) nilai itu dihapus supaya kembali ke default FEX.
+     */
+    private void prepareCross86() {
+        boolean wanted = Container.isCross86Emulator(selectedEmulator());
+        cross86Active = false;
+
+        if (wanted) {
+            ContentProfile profile = resolveLatestCross86Profile();
+            if (profile == null) {
+                Log.e("GuestProgramLauncherComponent", "Cross86 dipilih tetapi belum ada paket Cross86 terpasang; kembali ke FEXCore");
+            } else if (contentsManager.isContentApplied(profile) || contentsManager.applyContent(profile)) {
+                cross86Active = true;
+                Log.d("GuestProgramLauncherComponent", "Cross86 aktif: " + profile.verName + " (" + profile.verCode + ")");
+            } else {
+                Log.e("GuestProgramLauncherComponent", "Gagal memasang file Cross86; kembali ke FEXCore");
+            }
+        }
+
+        boolean marked = "1".equals(container.getExtra("cross86Registry", "0"));
+        if (!cross86Active && !marked) return;
+
+        File systemReg = new File(container.getRootDir(), ".wine/system.reg");
+        try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemReg)) {
+            if (cross86Active) {
+                registryEditor.setStringValue(CROSS86_KEY_AMD64, null, "cross86-arm64ec.dll");
+                registryEditor.setStringValue(CROSS86_KEY_X86, null, "cross86-wow64.dll");
+            } else {
+                registryEditor.removeValue(CROSS86_KEY_AMD64, null);
+                registryEditor.removeValue(CROSS86_KEY_X86, null);
+            }
+        }
+        container.putExtra("cross86Registry", cross86Active ? "1" : "0");
+        container.saveData();
     }
 
     private String checkDependencies() {
@@ -550,7 +608,9 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
         else {
             if (wineInfo.isArm64EC()) {
                 command = winePath + "/" + guestExecutable;
-                if (emulator.toLowerCase().equals("fexcore"))
+                if (cross86Active)
+                    execEnvVars.put("HODLL", "cross86-wow64.dll");
+                else if (emulator.toLowerCase().equals("fexcore") || Container.isCross86Emulator(emulator))
                     execEnvVars.put("HODLL", "libwow64fex.dll");
                 else
                     execEnvVars.put("HODLL", "wowbox64.dll");

@@ -534,9 +534,9 @@ private fun ContainerSectionScreen(
                                 ChoiceSetting(
                                     Icons.Outlined.Memory,
                                     "32-bit Emulator",
-                                    if (emulator.equals("FEXCore", true)) "FEXCore" else "WOWBox64",
-                                    arrayOf("FEXCore", "WOWBox64")
-                                ) { emulator = if (it.equals("WOWBox64", true)) "Box64" else "FEXCore" }
+                                    if (emulator.equals("FEXCore", true)) "FEXCore" else if (emulator.equals("Cross86", true)) "Cross86" else "WOWBox64",
+                                    arrayOf("FEXCore", "WOWBox64", "Cross86")
+                                ) { emulator = com.winlator.cmod.container.Container.toStoredEmulator(it) }
                             } else {
                                 ReadOnlySetting(
                                     icon = Icons.Outlined.Memory,

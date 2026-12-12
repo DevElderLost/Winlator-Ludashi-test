@@ -144,7 +144,7 @@ internal fun ContainerCompatibilityInline(containerId: Int, callbacks: Container
     val wineInfo = remember(container.getWineVersion()) { WineInfo.fromIdentifier(context, contents, container.getWineVersion()) }
     val arm64 = wineInfo.isArm64EC()
 
-    var emulator32 by remember { mutableStateOf(if (container.getEmulator().equals("FEXCore", true)) "FEXCore" else "WOWBox64") }
+    var emulator32 by remember { mutableStateOf(com.winlator.cmod.container.Container.toUiEmulator(container.getEmulator(), true)) }
     var boxVersion by remember { mutableStateOf(container.getBox64Version().orEmpty().ifBlank { DefaultVersion.BOX64 }) }
     var fexVersion by remember { mutableStateOf(container.getFEXCoreVersion().orEmpty().ifBlank { DefaultVersion.FEXCORE }) }
     var boxPreset by remember { mutableStateOf(container.getBox64Preset()) }
@@ -163,7 +163,7 @@ internal fun ContainerCompatibilityInline(containerId: Int, callbacks: Container
         if (arm64) {
             VCReadOnly("64-bit Emulator", "FEXCore")
             VCDivider()
-            VCChoice("32-bit Emulator", emulator32, arrayOf("FEXCore", "WOWBox64")) { emulator32 = it }
+            VCChoice("32-bit Emulator", emulator32, arrayOf("FEXCore", "WOWBox64", "Cross86")) { emulator32 = it }
             VCDivider()
             VCDownloadChoice("FEXCore Version", fexVersion, fexVersions, installedFex, "FEXCore", callbacks) { fexVersion = it }
             VCDivider()
@@ -187,7 +187,7 @@ internal fun ContainerCompatibilityInline(containerId: Int, callbacks: Container
             Text("Manage installed versions")
         }
         VCSave {
-            container.setEmulator(if (arm64 && emulator32 == "FEXCore") "FEXCore" else "Box64")
+            container.setEmulator(if (arm64) com.winlator.cmod.container.Container.toStoredEmulator(emulator32) else "Box64")
             container.setBox64Version(boxVersion)
             container.setBox64Preset(boxPreset)
             container.setFEXCoreVersion(fexVersion)

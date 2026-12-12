@@ -269,7 +269,9 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
     /**
      * Cross86 menggantikan FEX/Box untuk 64-bit (ARM64EC) dan 32-bit (WoW64) sekaligus.
      * Wine memilih DLL emulator lewat registry HKLM\Software\Microsoft\Wow64\{amd64,x86};
-     * bila Cross86 tidak dipilih (atau belum terpasang) nilai itu dihapus supaya kembali ke default FEX.
+     * Nilai itu TIDAK boleh dihapus saat kembali ke FEX/Box: tanpa nilai, ntdll memakai stub
+     * xtajit64.dll ("x64 emulation not implemented") dan semua program x86-64 crash. Jadi nilai
+     * default selalu ditulis ulang, sekaligus memperbaiki container yang sudah terlanjur rusak.
      */
     private void prepareCross86() {
         boolean wanted = Container.isCross86Emulator(selectedEmulator());
@@ -298,21 +300,17 @@ public class GuestProgramLauncherComponent extends EnvironmentComponent {
             }
         }
 
-        boolean marked = "1".equals(container.getExtra("cross86Registry", "0"));
-        if (!cross86Active && !marked) return;
-
         File systemReg = new File(container.getRootDir(), ".wine/system.reg");
         try (WineRegistryEditor registryEditor = new WineRegistryEditor(systemReg)) {
             if (cross86Active) {
                 registryEditor.setStringValue(CROSS86_KEY_AMD64, null, "cross86-arm64ec.dll");
                 registryEditor.setStringValue(CROSS86_KEY_X86, null, "cross86-wow64.dll");
             } else {
-                registryEditor.removeValue(CROSS86_KEY_AMD64, null);
-                registryEditor.removeValue(CROSS86_KEY_X86, null);
+                boolean wowBox = "wowbox64".equalsIgnoreCase(selectedEmulator());
+                registryEditor.setStringValue(CROSS86_KEY_AMD64, null, "libarm64ecfex.dll");
+                registryEditor.setStringValue(CROSS86_KEY_X86, null, wowBox ? "wowbox64.dll" : "libwow64fex.dll");
             }
         }
-        container.putExtra("cross86Registry", cross86Active ? "1" : "0");
-        container.saveData();
     }
 
     private String checkDependencies() {

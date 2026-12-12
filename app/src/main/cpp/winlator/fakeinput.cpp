@@ -29,6 +29,7 @@
 #include <sys/syscall.h>
 #include <sys/sysmacros.h>
 #include <linux/input.h>
+#include "fakeinput_wait.h"
 
 // DroidDeck-deck: header untuk emulasi pad Steam Deck
 #include <string>
@@ -48,7 +49,7 @@
 #include <limits.h>
 #include <linux/hidraw.h>
 #include <cerrno>
-#define EXPORT __attribute__((visibility("default"))) extern "C"
+#define EXPORT extern "C" __attribute__((visibility("default")))
 
 std::unordered_map<int, const char *> controller_map;
 static bool initialized = false;
@@ -182,8 +183,9 @@ static void library_init() {
 __attribute__((visibility("hidden"))) 
 char *from_real_to_fake_path(const char *pathname) {
 	const char *event = strrchr(pathname, '/') + 1;
-	char *fake_path;
-	asprintf(&fake_path, "%s/%s", hook_dir, event);
+	// Buffer per-thread: pemanggil memakai hasilnya langsung dan tidak pernah free() (sebelumnya asprintf bocor).
+	static thread_local char fake_path[PATH_MAX];
+	snprintf(fake_path, sizeof(fake_path), "%s/%s", hook_dir, event);
 	return fake_path;
 }
 
@@ -1575,45 +1577,30 @@ EXPORT int close(int fd) {
 }
 
 EXPORT ssize_t read(int fd, void *buf, size_t count) {
-    auto controller = controller_map.find(fd);
-    
-    if (controller != controller_map.end()) {
-        ssize_t bytes_read = 0;
-        int flags = fcntl(fd, F_GETFL);
-        bool isNonBlock = flags & O_NONBLOCK;
-        bytes_read = syscall(SYS_read, fd, buf, count);
-        while(bytes_read == 0) {
-            struct stat statbuf;
-            if (!my_fstat) *(void **)&my_fstat = dlsym(RTLD_NEXT, "fstat");
-            if (my_fstat && my_fstat(fd, &statbuf) == 0 && statbuf.st_nlink == 0) {
-                errno = ENODEV;
-                return -1;
-            }
-            if (isNonBlock) {
-                break;
-            }
-            setup_signal_handler();
-            if (stop_flag) {
-            	bytes_read = -1;
-            	errno = EINTR;
-            	return bytes_read;
-            }
-            struct pollfd pfd;
-            pfd.fd = fd;
-            pfd.events = POLLIN;
-            if (poll(&pfd, 1, 1000) > 0) {
-                // If it's a disconnected pipe, poll returns immediately with POLLHUP.
-                // We fallback to usleep to prevent a 100% CPU busy-spin loop.
-                if (pfd.revents & POLLHUP) {
-                    usleep(1000); 
-                }
-            }
-            bytes_read = syscall(SYS_read, fd, buf, count);
+    // Perangkat evdev palsu adalah file biasa: tunggu data lewat inotify (FakeInputWait), bukan polling 1 detik.
+    if (controller_map.find(fd) != controller_map.end()) {
+        setup_signal_handler();
+        if (stop_flag) {
+            errno = EINTR;
+            return -1;
         }
-        
-    	return bytes_read;
+        return FakeInputWait::read(fd, buf, count, [](int f) { return controller_map.find(f) != controller_map.end(); });
     }
     return syscall(SYS_read, fd, buf, count);
+}
+
+EXPORT int ppoll(struct pollfd *fds, nfds_t nfds, const struct timespec *timeout, const sigset_t *mask) {
+    return FakeInputWait::poll(fds, nfds, timeout, mask, [](int f) { return controller_map.find(f) != controller_map.end(); });
+}
+
+EXPORT int poll(struct pollfd *fds, nfds_t nfds, int timeout_ms) {
+    timespec timeout{};
+    if (timeout_ms >= 0) {
+        timeout.tv_sec = timeout_ms / 1000;
+        timeout.tv_nsec = (long) (timeout_ms % 1000) * 1000000L;
+    }
+    return FakeInputWait::poll(fds, nfds, timeout_ms >= 0 ? &timeout : nullptr, nullptr,
+                               [](int f) { return controller_map.find(f) != controller_map.end(); });
 }
 
 static void check_ff_event(const struct input_event *ev, uint16_t slot) {

@@ -273,6 +273,7 @@ private class ContainerEditorStateV2(
 
     var startup by mutableIntStateOf(editing?.startupSelection?.toInt() ?: Container.STARTUP_SELECTION_ESSENTIAL.toInt())
     var openGlDefaultInitialized by mutableStateOf((editing?.getExtra("openGlDefaultInitialized", "0") ?: "0") == "1")
+    var autoMesaGlVersionOverride by mutableStateOf((editing?.getExtra("autoMesaGlVersionOverride", "0") ?: "0") == "1")
     private val initialEnvVars = cleanContainerEnvironment(editing?.envVars ?: envPut(Container.DEFAULT_ENV_VARS, "DXVK_HUD", null)).let {
         if (envValue(it, "FD_MESA_DEBUG").isNullOrBlank()) envPut(it, "FD_MESA_DEBUG", "hiprio,sysmem") else it
     }
@@ -500,10 +501,6 @@ internal fun ContainerEditorV2(editId: Int?, onBack: () -> Unit, onCreated: () -
         container.setBuiltinDecoder(state.builtinDecoder)
         container.setSoftwareDecoding(state.softwareDecoding)
         container.setAudioDriver(state.audio)
-        container.putExtra("oboeProfile", state.oboeProfile)
-        container.putExtra("oboeApi", state.oboeApi)
-        container.putExtra("oboeAdaptive", if (state.oboeAdaptive) "1" else "0")
-        container.putExtra("oboeExclusive", if (state.oboeExclusive) "1" else "0")
         for (key in audioOutputKeys) {
             container.putExtra(key, state.audioOptions[key])
         }

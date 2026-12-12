@@ -453,6 +453,7 @@ public class SettingsFragment extends Fragment {
                 preferences.getBoolean("steam_client_tweaks", true),
                 preferences.getBoolean("save_mem_on_run_from_steam", true),
                 preferences.getBoolean("auto_download_game_artwork", true),
+                preferences.getBoolean("enable_big_picture_mode", false),
                 preferences.getBoolean("enable_wine_debug", false),
                 preferences.getString("wine_debug_channels", DEFAULT_WINE_DEBUG_CHANNELS),
                 preferences.getBoolean("enable_winlator_logs", false),

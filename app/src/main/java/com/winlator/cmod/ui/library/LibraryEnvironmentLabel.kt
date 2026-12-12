@@ -2,6 +2,7 @@ package com.winlator.cmod.ui.library
 
 import android.content.Context
 import androidx.compose.runtime.Composable
+import com.winlator.cmod.container.Shortcut
 import com.winlator.cmod.contents.ContentsManager
 import com.winlator.cmod.core.WineInfo
 import kotlinx.coroutines.Dispatchers

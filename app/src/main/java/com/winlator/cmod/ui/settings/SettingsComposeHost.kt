@@ -120,6 +120,7 @@ data class SettingsModel(
     val steamClientTweaks: Boolean,
     val saveMemOnRunFromSteam: Boolean,
     val autoDownloadGameArtwork: Boolean,
+    val bigPicture: Boolean,
     val wineDebug: Boolean,
     val wineDebugChannels: String,
     val winlatorLogs: Boolean,

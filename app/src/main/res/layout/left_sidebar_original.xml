@@ -778,24 +778,6 @@
                         android:textSize="12sp" />
                 </LinearLayout>
                 <LinearLayout
-                    android:id="@+id/BTSubKeyboard"
-                    android:layout_width="match_parent"
-                    android:layout_height="56dp"
-                    android:layout_marginTop="10dp"
-                    android:gravity="center_vertical"
-                    android:background="@drawable/sidebar_card"
-                    android:paddingStart="14dp"
-                    android:paddingEnd="14dp"
-                    android:clickable="true"
-                    android:focusable="true">
-                    <TextView
-                        android:layout_width="wrap_content"
-                        android:layout_height="wrap_content"
-                        android:text="PC Keyboard"
-                        android:textColor="#FFFFFF"
-                        android:textSize="15sp" />
-                </LinearLayout>
-                <LinearLayout
                     android:id="@+id/BTSubVibration"
                     android:layout_width="match_parent"
                     android:layout_height="56dp"

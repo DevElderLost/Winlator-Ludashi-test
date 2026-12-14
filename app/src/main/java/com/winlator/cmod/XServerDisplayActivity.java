@@ -1951,14 +1951,6 @@ public class XServerDisplayActivity extends AppCompatActivity {
             });
         }
 
-        View btSubKeyboard = findViewById(R.id.BTSubKeyboard);
-        if (btSubKeyboard != null) {
-            btSubKeyboard.setOnClickListener(v -> {
-                drawerLayout.closeDrawers();
-                com.winlator.cmod.droiddeck.DDController.toggleKeyboard();
-            });
-        }
-
         setupSidebarInputControls();
         setupSidebarMicControls();
 

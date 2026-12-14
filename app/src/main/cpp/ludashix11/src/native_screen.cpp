@@ -159,14 +159,7 @@ void NativeScreen::WindowPropertyChanged(WindowNode* window, u32 atom) {
 }
 bool NativeScreen::IsWindowFiltered(WindowNode* w) const {
     if (unviewableWMClasses.empty()) return false;
-    const u32 atom = u32(server.Atoms().Find("WM_CLASS"));
-    // Child windows of the Explorer desktop (wallpaper, taskbar, start menu) may carry no
-    // WM_CLASS of their own: they inherit the nearest ancestor's. A game window below the
-    // desktop has its own class, so it (and its client children) stays visible.
-    auto* property = w->GetProperty(atom);
-    for (auto* parent = w->GetParent(); !property && parent && !parent->IsRoot();
-         parent = parent->GetParent())
-        property = parent->GetProperty(atom);
+    auto* property = w->GetProperty(u32(server.Atoms().Find("WM_CLASS")));
     if (!property || property->format != 8) return false;
     const auto bytes = property->GetData();
     if (bytes.empty()) return false;

@@ -199,10 +199,6 @@ internal fun ContainerRuntimePane(
                     }
                 }
                 SettingsDivider()
-                SettingChoice("Renderer", renderer, listOf("Vulkan", "EGL")) {
-                    renderer = it; container.setRendererNative(it == "EGL"); container.saveData()
-                }
-                SettingsDivider()
                 SettingChoice(uiStr(R.string.ui_renderer), renderer, listOf("Vulkan", "EGL", "DisplayX")) {
                     renderer = it
                     container.setRendererNative(it == "EGL")
